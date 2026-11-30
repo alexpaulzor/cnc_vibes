@@ -32,3 +32,9 @@ controller mid-job), and run `gcode_validate`. Standard cuts use `gcode.cut()`
 (middle-out: contents before their container, with short travel). Materials: `gcode.job()`
 / `gcode.fit()` with the short ids (mdf3, ply3, birch3 ...). New rules go in quickcut,
 once. `quickcut/tests/test_single_entry.py` fails any emitter that bypasses it.
+
+Layouts go through `quickcut/quickplate.py`: a script saves each shape as a part file
+(`quickplate.save_part()`, GeoJSON, one shape per file, optional etch lines), then
+`quickplate.plate(files, stock, material, out_dir, stem)` rotates and nests them on the stock
+(duplicates = more copies, parts inside other parts' holes, spill to more plates) and writes each
+plate through `gcode.write()`. So: geometry -> part files -> quickplate -> quickcut.
