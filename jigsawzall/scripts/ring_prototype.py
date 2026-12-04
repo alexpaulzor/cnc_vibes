@@ -1960,9 +1960,11 @@ def build_ring(words, seed, rp: RingParams, cfg):
                         hub_rotates=False, _capture=True, shape="disc", hub_r_min_mm=-1.0,
                         font=rp.inner_font or rp.font, rows=rp.inner_rows or rp.rows,
                         ornament=rp.ornament if rp.inner_ornament == "same" else rp.inner_ornament,
-                        # the centre text keeps the OUTER ring's font and size cap
-                        center_font=rp.font, center_loose_cap_max_mm=min(rp.center_loose_cap_max_mm,
-                                                                         L["cap_mm"]))
+                        # the centre text keeps the OUTER ring's font and is capped by
+                        # the OUTER ring's letters, not the inner ring's (notes are the
+                        # first thing squeezed; Alex: outer names >= centre text)
+                        center_font=rp.font, center_match_ring_cap=False,
+                        center_loose_cap_max_mm=min(rp.center_loose_cap_max_mm, L["cap_mm"]))
         inner = build_ring(list(rp.inner_words), seed, rp_in, cfg)
         dx, dy = C[0] - inner["C"][0], C[1] - inner["C"][1]
         inner["world"] = [affinity.translate(g, dx, dy) for g in inner["world"]]
