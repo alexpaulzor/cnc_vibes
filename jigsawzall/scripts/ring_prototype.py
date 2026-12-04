@@ -1674,7 +1674,11 @@ def fit_ring(words, rp: RingParams, ppm):
                     continue
                 g = letter_glyph(c)
                 if mirrored:
-                    g = affinity.rotate(g, 180, origin=(0, 0))
+                    # about the letter's middle, not its baseline: turned about
+                    # (0, 0) it dropped a whole cap height inward, out of the
+                    # ring's rows, and no row seam reached it (one giant tabless
+                    # piece round THE BEARS)
+                    g = affinity.rotate(g, 180, origin=(0, -cap / 2))
                 locs.append(g)
                 labels.append(c)
                 word_of.append(i)
