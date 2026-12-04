@@ -3510,6 +3510,9 @@ def add_land_bridges(nonletter, cfg, small_mm=10.0, n=3):
     return k
 
 
+NOTE_ETCH_INSET_MM = 0.5  # music ring: the etched note sits this far inside its outline
+
+
 def render_debug_overlay(png_path, seams):
     """Draw every raw seam over a rendered preview: green = tabbed, blue =
     kept untabbed (hub arcs / spokes), red = dropped (its two faces merged)."""
@@ -3735,9 +3738,14 @@ def main():
             [p["polygon"] for p in pieces if p["kind"] == "letter" and not is_note(p["polygon"])],
             _panel, cfg.px_per_mm, a.outline_etch_mm, a.outline_etch_mm,
         )
-        for g in L.get("note_etch") or []:  # the notes drawn on their hull pieces
-            for part in getattr(g, "geoms", [g]):
-                strokes.append(list(part.exterior.coords))
+        # the notes drawn on their hull pieces -- inset NOTE_ETCH_INSET_MM so
+        # the etch never runs along the hull's cut where the note touches it
+        # (Alex: the etch must not trace the hulled shape)
+        for g in L.get("note_etch") or []:
+            gi = g.buffer(-NOTE_ETCH_INSET_MM * cfg.px_per_mm, join_style=2)
+            for part in getattr(gi, "geoms", [gi]):
+                if not part.is_empty:
+                    strokes.append(list(part.exterior.coords))
         for w in warns:
             print("WARNING outline etch:", w)
         if L.get("staff"):
