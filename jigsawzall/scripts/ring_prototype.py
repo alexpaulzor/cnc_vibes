@@ -1897,9 +1897,9 @@ def build_ring(words, seed, rp: RingParams, cfg):
     ths, locs = L["ths"], L["locs"]
     n = len(locs)
     world = [place(g, th, Rin, C) for g, th in zip(locs, ths)]
-    if rp.font == "music":
+    mf = _find_font(L["font_size"], "music") if rp.font == "music" else None
+    if mf is not None and mf.hull:
         # music_font pieces are hulls; the notes themselves are etched on them
-        mf = _find_font(L["font_size"], "music")
         L["note_etch"] = [place(mf.etch(lab), th, Rin, C)
                           for lab, th in zip(L["labels"], ths) if lab != "*"]
         L["note_hulls"] = [w for w, lab in zip(world, L["labels"]) if lab != "*"]
