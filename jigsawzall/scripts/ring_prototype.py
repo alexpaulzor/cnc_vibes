@@ -235,6 +235,9 @@ class RingParams:
     inner_rim_mm: float = 14.0  # inner letters' tops -> the circle between the rings
     inner_font: str | None = None  # e.g. "music": the inner ring is a melody (music_font.py)
     center_font: str | None = None  # centre text's font (default: rp.font)
+    # flat two-line centre: the first line's cap height as a fraction of the
+    # second's (THE BEARS: a smaller THE leaves BEARS more room)
+    center_first_scale: float = 1.0
     inner_cap_mm: float | None = None  # inner ring's cap height (default: the outer ring's)
     inner_rows: int | None = None  # inner ring's rows of ring seams (default: rp.rows)
     inner_ornament: str | None = "same"  # separator in the inner ring ("same" = rp.ornament)
@@ -693,7 +696,9 @@ def _center_layout(rp, ppm, r_h, C, cap_mm, track):
             # the letters + the seam's 0.6t wobble
             t_ = rp.min_feature_mm * ppm
             gap = max(gap, 2 * (3 * max(TAB_SIZE_CLASSES) * t_ + t_ + 0.6 * t_) + 1)
-        g1, x1, _t1 = _word_advances(w1, font, track)
+        font1 = (_center_font(rp, cap_mm * rp.center_first_scale, ppm)
+                 if rp.center_first_scale != 1.0 else font)
+        g1, x1, _t1 = _word_advances(w1, font1, track)
         g2, x2, _t2 = _word_advances(w2, font, track)
         # line 1 baseline above centre, line 2 baseline below
         y1 = -gap / 2
@@ -3640,6 +3645,9 @@ def main():
                     help="separator in the inner ring: same | none | heart | ...")
     ap.add_argument("--inner-rim-mm", type=float, default=None,
                     help="inner ring: letter tops -> the circle between the rings (default 14)")
+    ap.add_argument("--center-first-scale", type=float, default=1.0,
+                    help="flat two-line centre: first line's size as a fraction of the second's "
+                         "(e.g. 0.7 for a smaller THE over BEARS)")
     ap.add_argument("--center-core-text", default=None,
                     help="with a two-word ring-style --center-split hub: one more word set "
                          "straight across the inner disc (e.g. the surname inside the parents)")
@@ -3734,6 +3742,7 @@ def main():
         center_word=_center_word_index(a.center_word, words),
         center_cap_target_mm=a.center_cap_mm,
         center_core_text=a.center_core_text.upper() if a.center_core_text else None,
+        center_first_scale=a.center_first_scale,
         **({"inner_words": tuple(w.upper() for w in a.inner_words.split("+") if w.strip()),
             "hub_rotates": False} if a.inner_words else {}),
         **({"inner_rim_mm": a.inner_rim_mm} if a.inner_rim_mm is not None else {}),
