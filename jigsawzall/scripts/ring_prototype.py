@@ -236,6 +236,7 @@ class RingParams:
     inner_font: str | None = None  # e.g. "music": the inner ring is a melody (music_font.py)
     center_font: str | None = None  # centre text's font (default: rp.font)
     inner_cap_mm: float | None = None  # inner ring's cap height (default: the outer ring's)
+    inner_rows: int | None = None  # inner ring's rows of ring seams (default: rp.rows)
     inner_ornament: str | None = "same"  # separator in the inner ring ("same" = rp.ornament)
     _capture: bool = False  # internal: build_ring returns its raw seams (inner ring)
     center_track_mm: float = 2.0  # starting extra spacing between loose center letters
@@ -1952,7 +1953,7 @@ def build_ring(words, seed, rp: RingParams, cfg):
         rp_in = replace(rp, diameter_mm=2 * r_h / ppm, rim_mm=rp.inner_rim_mm, frame_mm=0.0,
                         cap_h_max_mm=cap_in, cap_h_min_mm=cap_in, inner_words=None,
                         hub_rotates=False, _capture=True, shape="disc", hub_r_min_mm=-1.0,
-                        font=rp.inner_font or rp.font,
+                        font=rp.inner_font or rp.font, rows=rp.inner_rows or rp.rows,
                         ornament=rp.ornament if rp.inner_ornament == "same" else rp.inner_ornament,
                         # the centre text keeps the OUTER ring's font and size cap
                         center_font=rp.font, center_loose_cap_max_mm=min(rp.center_loose_cap_max_mm,
@@ -2446,6 +2447,10 @@ def build_ring(words, seed, rp: RingParams, cfg):
             # a coast-chopped seam may cut plain: never leave a rim piece gripless
             st["defects"] += [("loose_rim", q) for q in loose_rim_pieces(
                 [{"kind": "cell", "polygon": g} for g in surround], st["bulbs"], panel, cfg)]
+        # every piece must interlock: one with no tab and no socket is a QA
+        # defect, so the search avoids it and a leftover one fails QA
+        st["defects"] = list(st["defects"]) + [("tabless", q) for q in tabless_pieces(
+            surround, st["bulbs"], ppm, cut_union)]
         # st["defects"] includes oversized pieces (assemble_qa): a piece too
         # big to be fun, or wrapping all the way round, is a hard QA failure.
         sc = (len(st["defects"]),) + score(surround, panel, cfg) + (st["dropped"],)
@@ -3391,6 +3396,10 @@ def generate(words, seed, rp):
     st["land_oversized"] = sum(1 for p in nonletter
                                if p["kind"] == "land" and oversized_oriented(p["polygon"], cfg))
     st["loose_rim"] = loose_rim_pieces(nonletter, st.get("bulbs", []), panel, cfg)
+    tl = tabless_pieces([p["polygon"] for p in nonletter if p["kind"] == "cell"],
+                        st.get("bulbs", []), cfg.px_per_mm, letter_union_of(pieces))
+    st["tabless"] = len(tl)
+    st["defects_final"] += [("tabless", q) for q in tl]
     return pieces, cfg, L, st, panel, C
 
 
@@ -3468,6 +3477,25 @@ def add_counter_bridges(idxs, nonletter, letters, cfg, small_mm=10.0, n=3):
 
 
 
+
+
+def tabless_pieces(polys, bulbs, ppm, letters=None):
+    """Representative points of background pieces with NO tab and NO socket:
+    nothing locks them to a neighbour (Alex: "no tabs on so many parts and
+    still passing QA" -- --keep-seams cuts a seam that can't take a tab plain,
+    and before this nothing counted the pieces left with no grip at all).
+    A letter counter (a piece whose outline is almost all letter) is held by
+    its letter and skipped."""
+    tabs = unary_union([b.buffer(1.0 * ppm) for b in bulbs]) if bulbs else None
+    near_l = letters.buffer(0.6 * ppm) if letters is not None and not letters.is_empty else None
+    out = []
+    for g in polys:
+        if near_l is not None and g.boundary.intersection(near_l).length >= 0.9 * g.boundary.length:
+            continue
+        if tabs is None or not g.intersects(tabs):
+            c = g.representative_point()
+            out.append((c.x, c.y))
+    return out
 
 
 def loose_rim_pieces(nonletter, bulbs, panel, cfg):
@@ -3606,6 +3634,8 @@ def main():
                          "G4..D5, W = two beamed G4 eighths (music_font.py), on etched staff lines")
     ap.add_argument("--inner-cap-mm", type=float, default=None,
                     help="inner ring cap height (default: the outer ring's)")
+    ap.add_argument("--inner-rows", type=int, choices=(2, 3), default=None,
+                    help="inner ring's rows of ring seams (2 = one seam between neighbours)")
     ap.add_argument("--inner-ornament", default="same",
                     help="separator in the inner ring: same | none | heart | ...")
     ap.add_argument("--inner-rim-mm", type=float, default=None,
@@ -3709,6 +3739,7 @@ def main():
         **({"inner_rim_mm": a.inner_rim_mm} if a.inner_rim_mm is not None else {}),
         inner_font=a.inner_font,
         inner_cap_mm=a.inner_cap_mm,
+        inner_rows=a.inner_rows,
         inner_ornament=None if a.inner_ornament == "none" else a.inner_ornament,
         **({"hub_ring_min_mm": a.hub_ring_mm} if a.hub_ring_mm is not None else {}),
         **({"center_min_gap_mm": a.center_min_gap_mm} if a.center_min_gap_mm is not None else {}),
