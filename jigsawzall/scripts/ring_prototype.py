@@ -3680,7 +3680,12 @@ def main():
     ap.add_argument("--corner-feet", action="store_true",
                     help="with --frame-notches left: also cut 2 stand feet from the sheet's "
                          "right-hand corners (base on the x=295 stock edge)")
-    ap.add_argument("--notch-edge", choices=("left", "bottom"), default="left",
+    ap.add_argument("--stock-mm", type=float, default=300.0,
+                    help="square stock side; the disc stays centred on it (12in = 304.8)")
+    ap.add_argument("--feet-edge", choices=("left", "right"), default="left",
+                    help="--corner-feet from the left (default; the top foot's outline cut "
+                         "LAST) or right corners")
+    ap.add_argument("--notch-edge", choices=("left", "bottom", "right"), default="left",
                     help="stock edge for --frame-notches: left (-X, cut to x=-10) or bottom "
                          "(-Y, cut to y=-10)")
     ap.add_argument("--material", default="ply3",
@@ -3832,6 +3837,8 @@ def main():
         import gcode as _qc  # quickcut: combine = one preamble, one frame, one park
         import stand_feet_sheet as SF
 
+        SF.set_stock(a.stock_mm)
+
         # X0 Y0 = the material's bottom-left corner (the disc's bbox sits
         # STOCK_ORIGIN_SHIFT_MM inside it): every pass moves before combining,
         # so the frame trace and park are computed in the stock frame
@@ -3856,10 +3863,17 @@ def main():
             # §13.18), cut LAST, deepest slice first, alternating between the
             # two slots: if the head hits an end stop near the stock edge and
             # the job aborts, everything else is already cut (§16.2)
+            feet_last = None
             if a.corner_feet:
-                gcode = _qc.combine(gcode, _qc.translate(corner_feet_pass(material), sh, sh))
+                feet_main, feet_last = corner_feet_pass(material, a.feet_edge)
+                gcode = _qc.combine(gcode, _qc.translate(feet_main, sh, sh))
             gcode = _qc.combine(gcode, _qc.translate(frame_notch_pass(material, a.notch_edge), sh, sh))
+            if feet_last:  # the top-left foot's outline, nearest the Y end stop: LAST
+                gcode = _qc.combine(gcode, _qc.translate(feet_last, sh, sh))
             xlo, xhi, yhi = SF.reach_in_stock_frame()
+            xhi = max(xhi, SF.STOCK_MM + SF.NOTCH_OVERRUN_MM + 0.5)  # right-edge notches
+            if feet_last:
+                yhi = max(yhi, SF.STOCK_MM + 0.5)  # the last cut runs to the top edge
             _check_xy_envelope(gcode, xhi, xlo, yhi)
         else:
             gcode = _qc.render(gcode)  # frame + park on a lone cut pass too
@@ -3896,27 +3910,38 @@ def _center_word_index(spec, words):
     return words.index(spec.upper())
 
 
-def corner_feet_pass(material):
-    """G-code for two keyed stand feet cut from the puzzle sheet's right-hand
-    corners (stand_feet_sheet.corner_feet): each foot's holes, then its
-    outline. Runs after the puzzle cut, before the frame notches."""
+def corner_feet_pass(material, side="left"):
+    """G-code for two keyed stand feet cut from the puzzle sheet's corners on
+    `side` (stand_feet_sheet.corner_feet): each foot's holes, then its
+    outline. Returns (main, last): with side "left" the top foot's OUTLINE --
+    the cut that runs up to the stock's top edge, nearest the Y end stop --
+    is held back as `last`, to run after everything else (Alex). Else last
+    is None."""
     import display_stand as DS
     import stand_feet_sheet as SF
 
     g, _info, _feet = SF.best_foot(75.0, 32)
-    feet = SF.corner_feet(g)
-    paths = []
-    for f in feet:
-        paths += [list(r.coords) for r in f.interiors]
-        paths.append(list(f.exterior.coords))
+    top, bot = SF.corner_feet(g, side)
+    paths = [list(r.coords) for r in bot.interiors] + [list(bot.exterior.coords)]
+    paths += [list(r.coords) for r in top.interiors]
+    last = [list(top.exterior.coords)]
+    if side != "left":
+        paths, last = paths + last, None
     gap = min(f.distance(Point(145.0, 145.0).buffer(145.0, quad_segs=128).exterior)
-              for f in feet)
-    return DS.emit_gcode(paths, material, "stand feet from the sheet's right-hand corners", notes=[
-        f"2 keyed stand feet, base along the right stock edge x={SF.STOCK_MM:g}, nose in the "
-        "top-right / bottom-right corner",
-        f"{gap:.1f}mm of frame between each foot and the disc cut; the base cut runs "
-        "along the stock edge (may mark the bed)",
-        "SAME machine frame as the puzzle cut: run it on the same sheet without moving it"])
+              for f in (top, bot))
+    edge = 0.0 if side == "left" else SF.STOCK_MM
+    notes = [f"2 keyed stand feet, base along the {side} stock edge x={edge:g}, noses in the "
+             f"{side}-hand corners",
+             f"{gap:.1f}mm of frame between each foot and the disc cut; the base cut runs "
+             "along the stock edge (may mark the bed)",
+             "SAME machine frame as the puzzle cut: run it on the same sheet without moving it"]
+    main = DS.emit_gcode(paths, material, f"stand feet from the sheet's {side}-hand corners",
+                         notes=notes + (["the top foot's outline comes LAST (after the notches)"]
+                                        if last else []))
+    last = (DS.emit_gcode(last, material, "LAST: the top foot's outline, up to the stock's top edge",
+                          notes=["held back to the very end: if the Y end stop trips here, "
+                                 "everything else is already cut"]) if last else None)
+    return main, last
 
 
 def frame_notch_pass(material, notch_edge="left"):
@@ -3927,14 +3952,13 @@ def frame_notch_pass(material, notch_edge="left"):
     import display_stand as DS
     import stand_feet_sheet as SF
 
-    axis = "x" if notch_edge == "left" else "y"
+    axis = "y" if notch_edge == "bottom" else "x"
     paths, _band = SF.frame_notch_paths(overrun_mm=SF.NOTCH_OVERRUN_MM,
-                                        edges=(3 if notch_edge == "left" else 0,))
+                                        edges=({"left": 3, "bottom": 0, "right": 1}[notch_edge],))
     return DS.emit_gcode(
-        paths, material, "frame notches for the keyed stand feet (LAST)",
-        notes=[f"{notch_edge} stock edge ({axis}=0, X0 Y0 = the stock's bottom-left corner), 2 slots: "
-               f"one U each, from {SF.NOTCH_OVERRUN_MM:g}mm past the edge ({axis}=-{SF.NOTCH_OVERRUN_MM:g}) "
-               "to the slot end and back",
+        paths, material, "frame notches for the keyed stand feet",
+        notes=[f"{notch_edge} stock edge (X0 Y0 = the stock's bottom-left corner), 2 slots: "
+               f"one U each, from {SF.NOTCH_OVERRUN_MM:g}mm past the edge to the slot end and back",
                "SAME machine frame as the puzzle cut: run it on the same sheet "
                "without moving it"])
 

@@ -111,6 +111,12 @@ and push on `claude/funny-mccarthy-gh3t8s`. Outputs Alex cuts go in
   edge, `NOTCH_OVERRUN_MM`) to the slot end and back. No more 2 mm slices
   (Alex, Nov 2026: X −1 is well inside the machine's X travel from the
   work zero).
+- **12" stock (Dec 2026 ply3 batch, 304.8mm square):** `--stock-mm 304.8`
+  keeps the disc centred (every pass moves (304.8 - 290) / 2 = 7.4mm).
+  Alex's layout for it: `--corner-feet --feet-edge left --frame-notches
+  --notch-edge right` -- feet from the two left-hand corners (base on X0),
+  notches on the right edge to X 305.8, and the top-left foot's OUTLINE (up
+  to the stock's top edge, nearest the Y end stop) is the very last pass.
 - **Feet are NOT part of the puzzle job any more** (Alex: a nicer product;
   the bottom corner foot sat right on the stock edge, not symmetric with
   the top one). Don't pass `--corner-feet` (the flag still works).
