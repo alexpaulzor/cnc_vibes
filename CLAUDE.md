@@ -26,8 +26,15 @@ scads/marbles. Every file is finished by `gcode.render()` / written by `gcode.wr
 which add the frame pass (rapid laser-off trace of the job's full X/Y extent before the
 first move, so a job that won't fit hits an endstop before the laser marks anything) and
 the park (laser off, X0 at the highest cut Y), refuse lines of 255+ characters (they end a
-Grbl_ESP32 SD job silently), and run `gcode_validate`. Standard cuts use `gcode.cut()`
+Grbl_ESP32 SD job silently) and file names over 57 characters (a 77-character name crashed the
+controller mid-job), and run `gcode_validate`. Standard cuts use `gcode.cut()`
 (static M3, warmup wiggle on every path, recipe passes, loop overlap) and `gcode.order()`
 (middle-out: contents before their container, with short travel). Materials: `gcode.job()`
 / `gcode.fit()` with the short ids (mdf3, ply3, birch3 ...). New rules go in quickcut,
 once. `quickcut/tests/test_single_entry.py` fails any emitter that bypasses it.
+
+Layouts go through `quickcut/quickplate.py`: a script saves each shape as a part file
+(`quickplate.save_part()`, GeoJSON, one shape per file, optional etch lines), then
+`quickplate.plate(files, stock, material, out_dir, stem)` rotates and nests them on the stock
+(duplicates = more copies, parts inside other parts' holes, spill to more plates) and writes each
+plate through `gcode.write()`. So: geometry -> part files -> quickplate -> quickcut.
