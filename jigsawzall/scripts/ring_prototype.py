@@ -167,6 +167,12 @@ class RingParams:
     mirror_words: tuple[int, ...] = ()
     # index of the word to centre at 12 o'clock (None: last ornament at 6 o'clock)
     center_word: int | None = None
+    # centre the span of these words (first word's first letter to the last
+    # word's last letter, ornaments between them included) at center_at_deg
+    # (clockwise from 12 o'clock) -- e.g. JERRY+heart+CLAIRE at 270 so they
+    # read across the top when the disc stands on its right edge (Alex)
+    center_span: tuple | None = None
+    center_at_deg: float = 0.0
     variants: int = 12
     font: str | None = None  # geometry.find_font path/alias; None = repo default
     outline_smooth_px: float = 1.2
@@ -1705,13 +1711,17 @@ def fit_ring(words, rp: RingParams, ppm):
         # rotate so the ornament (or the join) is at the bottom, text centred on top
         join = ths[-1] if rp.ornament else ths[-1] + ext[-1][1] + beta / 2
         ths = [(x - join + math.pi) % (2 * math.pi) for x in ths]
-        if rp.center_word is not None:
+        if rp.center_word is not None or rp.center_span:
             # centre that word's angular span (first letter's leading edge to
-            # last letter's trailing edge) on 12 o'clock
-            ks = [k for k, w in enumerate(word_of) if w == rp.center_word]
+            # last letter's trailing edge) on 12 o'clock -- or the span of
+            # several words on center_at_deg
+            span = rp.center_span or (rp.center_word,)
+            first = [k for k, w in enumerate(word_of) if w == span[0]]
+            last = [k for k, w in enumerate(word_of) if w == span[-1]]
+            ks = [first[0], last[-1]]
             a0 = ths[ks[0]] - ext[ks[0]][0]
             a1 = a0 + ((ths[ks[-1]] + ext[ks[-1]][1]) - a0) % (2 * math.pi)
-            mid = (a0 + a1) / 2
+            mid = (a0 + a1) / 2 - math.radians(rp.center_at_deg if rp.center_span else 0.0)
             ths = [(x - mid) % (2 * math.pi) for x in ths]
         # pictorial ornaments in the bottom half turn round so they stand
         # upright to the reader (a heart or star reads either way)
@@ -3647,6 +3657,15 @@ def main():
                     help="separator in the inner ring: same | none | heart | ...")
     ap.add_argument("--inner-rim-mm", type=float, default=None,
                     help="inner ring: letter tops -> the circle between the rings (default 14)")
+    ap.add_argument("--mirror-words", default=None,
+                    help="comma list of ring words to flip so they read upright from the "
+                         "outside-bottom (e.g. THE,BEARS on the side the disc stands on)")
+    ap.add_argument("--center-span", default=None,
+                    help="comma list FIRST,LAST of ring words whose span to centre at "
+                         "--center-at-deg (e.g. JERRY,CLAIRE)")
+    ap.add_argument("--center-at-deg", type=float, default=0.0,
+                    help="clockwise from 12 o'clock on the bed; 270 = the left edge (the top "
+                         "when it stands on right-edge notches)")
     ap.add_argument("--center-first-scale", type=float, default=1.0,
                     help="flat two-line centre: first line's size as a fraction of the second's "
                          "(e.g. 0.7 for a smaller THE over BEARS)")
@@ -3751,6 +3770,11 @@ def main():
         center_cap_target_mm=a.center_cap_mm,
         center_core_text=a.center_core_text.upper() if a.center_core_text else None,
         center_first_scale=a.center_first_scale,
+        **({"mirror_words": tuple(words.index(w.strip().upper()) for w in a.mirror_words.split(","))}
+           if a.mirror_words else {}),
+        **({"center_span": tuple(words.index(w.strip().upper()) for w in a.center_span.split(","))}
+           if a.center_span else {}),
+        center_at_deg=a.center_at_deg,
         **({"inner_words": tuple(w.upper() for w in a.inner_words.split("+") if w.strip()),
             "hub_rotates": False} if a.inner_words else {}),
         **({"inner_rim_mm": a.inner_rim_mm} if a.inner_rim_mm is not None else {}),
