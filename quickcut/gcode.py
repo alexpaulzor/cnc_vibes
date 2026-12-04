@@ -426,6 +426,16 @@ def std_path(out_dir, base, lines, material_id) -> Path:
     return Path(out_dir) / f"{name(base, w, h, material_id)}.gcode"
 
 
+def write_std(path, lines, material_id: str, validate: bool = True) -> Path:
+    """write() under the standard name: a path whose stem doesn't already end in _<W>x<H>_<material> gets that suffix
+    (write() then sets W x H to the job's real cut extent). Returns the path actually written."""
+    path = Path(path)
+    stem = path.stem
+    if not re.search(rf"_\d+x\d+_{re.escape(material_id)}$", stem):
+        stem = f"{stem}_0x0_{material_id}"
+    return write(path.with_name(stem + ".gcode"), lines, validate)
+
+
 def check(text: str, profile: Path | None = None) -> list:
     """gcode_validate violations for this text against the machine profile (PROFILE env or default.yaml)"""
     import yaml

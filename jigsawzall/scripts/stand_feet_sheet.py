@@ -36,6 +36,7 @@ decorative round cut-outs, a solid ground bar, 1mm rounded outside corners.
 """
 import argparse
 import math
+import re
 import warnings
 import sys
 from pathlib import Path
@@ -503,7 +504,9 @@ def _scrap(out, g, info, material, angle, margin):
             + (", stacked head-to-tail 2mm apart" if n > 1 else ""),
             f"origin = the scrap's lower-left corner; parts span X {margin:.1f}..{margin + w:.1f}, "
             f"Y {margin:.1f}..{margin + h:.1f} -> scrap at least {need[0]:.1f} x {need[1]:.1f}mm"])
-        (out / f"stand_feet_{n}x.gcode").write_text(gc)
+        import gcode as _qc  # quickcut: standard name stand_feet_<n>x_<W>x<H>_<material>.gcode
+        material_id = re.search(r";MATERIAL: (\S+)", gc).group(1)
+        gpath = _qc.write_std(out / f"stand_feet_{n}x.gcode", gc, material_id, validate=False)
         k = 6.0
         W, H = int(need[0] * k), int(need[1] * k)
         img = Image.new("RGB", (W, H), (235, 220, 190))
@@ -515,9 +518,9 @@ def _scrap(out, g, info, material, angle, margin):
                 d.polygon([(x * k, H - y * k) for x, y in r.coords], fill=(235, 220, 190),
                           outline=(200, 0, 0))
         d.text((4, 2), f"{n}x: scrap >= {need[0]:.1f} x {need[1]:.1f}mm", fill=(0, 0, 0))
-        img.save(out / f"stand_feet_{n}x.png")
+        img.save(gpath.with_suffix(".png"))
         print(f"{n}x: parts {w:.1f} x {h:.1f}mm, scrap >= {need[0]:.1f} x {need[1]:.1f}mm "
-              f"-> {out}/stand_feet_{n}x.gcode")
+              f"-> {gpath}")
 
 
 def _render(out, g, info, feet):

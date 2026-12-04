@@ -3821,7 +3821,9 @@ def main():
         else:
             gcode = _qc.render(gcode)  # frame + park on a lone cut pass too
             _check_xy_envelope(gcode, a.max_xy_mm + sh)
-        Path(a.gcode).write_text(gcode)
+        # standard name <stem>_<W>x<H>_<material>.gcode, through quickcut's writer
+        # (57-char name limit, validation)
+        a.gcode = str(_qc.write_std(a.gcode, gcode, a.material, validate=False))
         from ring_lint import lint_motion
 
         slow = lint_motion(gcode)

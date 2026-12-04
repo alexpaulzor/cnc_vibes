@@ -115,8 +115,13 @@ and push on `claude/funny-mccarthy-gh3t8s`. Outputs Alex cuts go in
   the bottom corner foot sat right on the stock edge, not symmetric with
   the top one). Don't pass `--corner-feet` (the flag still works).
 - Feet from scrap: `python3 scripts/stand_feet_sheet.py out/final --scrap`
-  writes 1× and 2× (stacked head-to-tail): `out/final/stand_feet_2x.gcode`
+  writes 1× and 2× (stacked head-to-tail): `out/final/stand_feet_2x_107x40_ply3.gcode`
   cuts both feet from a 109 × 41.3 mm scrap, X0 Y0 at the scrap's corner.
+- **File names: `<part>_<variant>_<W>x<H>_<material>.gcode`** (Alex: the
+  convention every session uses; W x H = the cut moves' extent rounded up,
+  set by quickcut). `ring_prototype --gcode` and `stand_feet_sheet --scrap`
+  write through `quickcut gcode.write_std`, which adds the suffix and refuses
+  names over 57 characters (a 77-character name crashed the controller).
 - Check every file: extents, one `$32=1`, no M4, F/S values, cut-pass
   `ring_lint.lint_gcode` clean, `lint_motion` flagged count.
 
