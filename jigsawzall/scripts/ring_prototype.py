@@ -3734,7 +3734,8 @@ def main():
         split_mm=a.split_mm,
         variants=a.variants,
         ornament=(None if a.ornament == "none" else
-                  a.ornament.split(",") if "," in a.ornament else a.ornament),
+                  [None if o.strip() == "none" else o.strip() for o in a.ornament.split(",")]
+                  if "," in a.ornament else a.ornament),
         font=a.font,
         distinct_tabs=not a.no_distinct_tabs,
         center_text=tuple(a.center_text.upper().split("+")) if a.center_text else None,
