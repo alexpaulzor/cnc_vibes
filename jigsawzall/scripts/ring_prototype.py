@@ -142,7 +142,7 @@ class RingParams:
     # too thin for the bottom-cap seams' tabs (27 of 29 tabbed -> 0; Alex:
     # "way too many edges with no tabs").
     hub_ring_min_mm: float | None = 26.0
-    hub_r_min_mm: float = 22.0
+    hub_r_min_mm: float = 22.0  # < 0: the hub as large as fits
     target_w_mm: float = 46.0  # target arc width of rim / hub-ring pieces
     hub_piece_mm: float = 62.0  # max chord of a hub-disc wedge
     rows: int = 3  # rings of background across the letter band (2 or 3)
@@ -233,6 +233,10 @@ class RingParams:
     # merged into the outer layout, joined by a tabbed hub circle.
     inner_words: tuple | None = None
     inner_rim_mm: float = 14.0  # inner letters' tops -> the circle between the rings
+    inner_font: str | None = None  # e.g. "music": the inner ring is a melody (music_font.py)
+    center_font: str | None = None  # centre text's font (default: rp.font)
+    inner_cap_mm: float | None = None  # inner ring's cap height (default: the outer ring's)
+    inner_ornament: str | None = "same"  # separator in the inner ring ("same" = rp.ornament)
     _capture: bool = False  # internal: build_ring returns its raw seams (inner ring)
     center_track_mm: float = 2.0  # starting extra spacing between loose center letters
     # Wood between two adjacent loose center letters is a short finger
@@ -372,6 +376,10 @@ def _find_font(size, name=None):
         import geo_font
 
         return geo_font.GeoFont(size)
+    if name == "music":  # music_font.py: notes on a staff, one per character
+        import music_font
+
+        return music_font.MusicFont(size)
     return G.find_font(size, name)
 
 
@@ -558,9 +566,10 @@ def center_text_block(rp, ppm):
 
 
 def _center_font(rp, cap_mm, ppm):
-    ref = _find_font(1000, rp.font)
+    name = rp.center_font or rp.font
+    ref = _find_font(1000, name)
     cap_ratio = (ref.getbbox("H")[3] - ref.getbbox("H")[1]) / 1000.0
-    return _find_font(max(8, int(round(cap_mm * ppm / cap_ratio))), rp.font)
+    return _find_font(max(8, int(round(cap_mm * ppm / cap_ratio))), name)
 
 
 def _word_advances(word, font, track_px):
@@ -1679,6 +1688,8 @@ def fit_ring(words, rp: RingParams, ppm):
                 gaps_ang = [spare / len(wide) if k in wide else tight for k in range(n)]
         # hub sizing
         r_h = max(hub_min_mm * ppm, n * rp.hub_arc_mm * ppm / (2 * math.pi))
+        if hub_min_mm < 0:  # "as large as fits" (an inner ring, its centre text)
+            r_h = Rin
         r_h = min(r_h, Rin - rp.hub_ring_min_mm * ppm)
         ths, t = [], 0.0
         for k, (l, r) in enumerate(ext):
@@ -1880,6 +1891,12 @@ def build_ring(words, seed, rp: RingParams, cfg):
     ths, locs = L["ths"], L["locs"]
     n = len(locs)
     world = [place(g, th, Rin, C) for g, th in zip(locs, ths)]
+    if rp.font == "music":
+        # music_font pieces are hulls; the notes themselves are etched on them
+        mf = _find_font(L["font_size"], "music")
+        L["note_etch"] = [place(mf.etch(lab), th, Rin, C)
+                          for lab, th in zip(L["labels"], ths) if lab != "*"]
+        L["note_hulls"] = [w for w, lab in zip(world, L["labels"]) if lab != "*"]
     global _center_medallion, _frame_exempt
     _center_medallion = None
     _frame_exempt = rp.frame_mm > 0
@@ -1931,9 +1948,15 @@ def build_ring(words, seed, rp: RingParams, cfg):
     if rp.inner_words:
         # the inner ring: a whole ring puzzle on the hub disc, letters at the
         # outer ring's cap height, its own centre text in the middle
+        cap_in = rp.inner_cap_mm or L["cap_mm"]
         rp_in = replace(rp, diameter_mm=2 * r_h / ppm, rim_mm=rp.inner_rim_mm, frame_mm=0.0,
-                        cap_h_max_mm=L["cap_mm"], cap_h_min_mm=L["cap_mm"], inner_words=None,
-                        hub_rotates=False, _capture=True, shape="disc")
+                        cap_h_max_mm=cap_in, cap_h_min_mm=cap_in, inner_words=None,
+                        hub_rotates=False, _capture=True, shape="disc", hub_r_min_mm=-1.0,
+                        font=rp.inner_font or rp.font,
+                        ornament=rp.ornament if rp.inner_ornament == "same" else rp.inner_ornament,
+                        # the centre text keeps the OUTER ring's font and size cap
+                        center_font=rp.font, center_loose_cap_max_mm=min(rp.center_loose_cap_max_mm,
+                                                                         L["cap_mm"]))
         inner = build_ring(list(rp.inner_words), seed, rp_in, cfg)
         dx, dy = C[0] - inner["C"][0], C[1] - inner["C"][1]
         inner["world"] = [affinity.translate(g, dx, dy) for g in inner["world"]]
@@ -1944,6 +1967,16 @@ def build_ring(words, seed, rp: RingParams, cfg):
         inner["solids"] = [solid_of(g) for g in inner["world"]]
         center_solids = center_solids + inner["solids"]
         L["inner_cap_mm"] = inner["L"]["cap_mm"]
+        if inner["L"].get("note_etch"):
+            L["note_etch"] = [affinity.translate(g, dx, dy) for g in inner["L"]["note_etch"]]
+            L["note_hulls"] = [affinity.translate(g, dx, dy) for g in inner["L"]["note_hulls"]]
+        if (rp.inner_font or "") == "music":
+            # staff lines (etched circles) at the notes' heights above the
+            # inner ring's baseline radius
+            import music_font
+
+            cap_px = inner["L"]["cap_mm"] * ppm
+            L["staff"] = (C, [inner["L"]["Rin"] + h for h in music_font.staff_heights(cap_px)])
         L["center_cap_mm"] = inner["L"].get("center_cap_mm")
         _center_medallion = None
     letter_union = unary_union(world)
@@ -2242,7 +2275,7 @@ def build_ring(words, seed, rp: RingParams, cfg):
                     if "B" not in sm["ends"]]
             obst_lines = unary_union([LineString(sm["pts"]) for sm in kept])
             obst_letters = unary_union(inner["solids"])
-            r_stop = r_h - (rp.inner_rim_mm + L["cap_mm"]) * ppm
+            r_stop = r_h - (rp.inner_rim_mm + inner["L"]["cap_mm"]) * ppm
             for sm in seams:
                 if sm["kind"] not in ("botcap", "hubsub"):
                     continue
@@ -3529,6 +3562,8 @@ def main():
     ap.add_argument("--hub-r-min-mm", type=float, default=None,
                     help="smallest center-disc radius (default 22); raise it for bigger center text "
                          "when there are few outer names")
+    ap.add_argument("--rim-mm", type=float, default=None,
+                    help="outer letters' tops -> the disc edge (default 24)")
     ap.add_argument("--cap-min-mm", type=float, default=None,
                     help="smallest outer-letter cap height to try (default 18); lower it when "
                          "many long names leave the letters closer than the tab gap")
@@ -3563,6 +3598,13 @@ def main():
     ap.add_argument("--inner-words", default=None,
                     help="a second ring of names inside the first, e.g. JULIANNE+BRAD "
                          "(no rotating hub; --center-text then goes inside the inner ring)")
+    ap.add_argument("--inner-font", default=None,
+                    help="inner ring font; 'music' makes it a melody: G A B C D = quarter notes "
+                         "G4..D5, W = two beamed G4 eighths (music_font.py), on etched staff lines")
+    ap.add_argument("--inner-cap-mm", type=float, default=None,
+                    help="inner ring cap height (default: the outer ring's)")
+    ap.add_argument("--inner-ornament", default="same",
+                    help="separator in the inner ring: same | none | heart | ...")
     ap.add_argument("--inner-rim-mm", type=float, default=None,
                     help="inner ring: letter tops -> the circle between the rings (default 14)")
     ap.add_argument("--center-core-text", default=None,
@@ -3640,6 +3682,7 @@ def main():
         rows=a.rows,
         **({"cap_h_max_mm": a.cap_max_mm} if a.cap_max_mm is not None else {}),
         **({"cap_h_min_mm": a.cap_min_mm} if a.cap_min_mm is not None else {}),
+        **({"rim_mm": a.rim_mm} if a.rim_mm is not None else {}),
         **({"hub_r_min_mm": a.hub_r_min_mm} if a.hub_r_min_mm is not None else {}),
         **({"target_w_mm": a.target_w_mm} if a.target_w_mm is not None else {}),
         pack_words=a.pack_words,
@@ -3661,6 +3704,9 @@ def main():
         **({"inner_words": tuple(w.upper() for w in a.inner_words.split("+") if w.strip()),
             "hub_rotates": False} if a.inner_words else {}),
         **({"inner_rim_mm": a.inner_rim_mm} if a.inner_rim_mm is not None else {}),
+        inner_font=a.inner_font,
+        inner_cap_mm=a.inner_cap_mm,
+        inner_ornament=None if a.inner_ornament == "none" else a.inner_ornament,
         **({"hub_ring_min_mm": a.hub_ring_mm} if a.hub_ring_mm is not None else {}),
         **({"center_min_gap_mm": a.center_min_gap_mm} if a.center_min_gap_mm is not None else {}),
         **({"letter_clearance_mm": a.letter_clearance_mm} if a.letter_clearance_mm is not None else {}),
@@ -3683,12 +3729,33 @@ def main():
     if a.outline_etch_mm > 0:
         from letter_outline_etch import draw_strokes, letter_outline_strokes
 
+        hulls = unary_union(L.get("note_hulls") or [])
+        is_note = (lambda g: not hulls.is_empty and hulls.buffer(1.0).contains(g.representative_point()))
         strokes, warns = letter_outline_strokes(
-            [p["polygon"] for p in pieces if p["kind"] == "letter"],
+            [p["polygon"] for p in pieces if p["kind"] == "letter" and not is_note(p["polygon"])],
             _panel, cfg.px_per_mm, a.outline_etch_mm, a.outline_etch_mm,
         )
+        for g in L.get("note_etch") or []:  # the notes drawn on their hull pieces
+            for part in getattr(g, "geoms", [g]):
+                strokes.append(list(part.exterior.coords))
         for w in warns:
             print("WARNING outline etch:", w)
+        if L.get("staff"):
+            # the melody ring's staff: five etched circles, broken around
+            # every note (and letter) so they read as lines behind the notes
+            Cs, radii = L["staff"]
+            # broken around the letters and the drawn notes only: across a
+            # note's hull piece the lines run on behind the note, as printed
+            keep_out = unary_union([p["polygon"] for p in pieces
+                                    if p["kind"] == "letter" and not is_note(p["polygon"])]
+                                   + list(L.get("note_etch") or [])).buffer(1.0 * cfg.px_per_mm)
+            for r in radii:
+                ring_ = Point(Cs).buffer(r, quad_segs=180).exterior.difference(keep_out)
+                for ln in getattr(ring_, "geoms", [ring_]):
+                    if ln.length > 2 * cfg.px_per_mm:
+                        strokes.append(list(ln.coords))
+            print(f"staff: {len(radii)} etched circles, r = "
+                  + ", ".join(f"{r / cfg.px_per_mm:.1f}" for r in radii) + "mm")
         draw_strokes(out, strokes)
     if st.get("defects") or st.get("defects_final"):
         bad = st.get("defects", []) + st.get("defects_final", [])
