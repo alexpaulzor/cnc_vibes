@@ -3757,6 +3757,10 @@ def main():
             keep_out = unary_union([p["polygon"] for p in pieces
                                     if p["kind"] == "letter" and not is_note(p["polygon"])]
                                    + list(L.get("note_etch") or [])).buffer(1.0 * cfg.px_per_mm)
+            # ...and wherever a cut line runs near: a staff circle riding along
+            # a concentric seam would etch right on the cut edge
+            keep_out = keep_out.union(unary_union([p["polygon"].boundary for p in pieces]).buffer(
+                0.6 * cfg.px_per_mm))
             for r in radii:
                 ring_ = Point(Cs).buffer(r, quad_segs=180).exterior.difference(keep_out)
                 for ln in getattr(ring_, "geoms", [ring_]):
