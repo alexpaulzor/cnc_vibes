@@ -46,6 +46,8 @@ GAP = 3.0              # mm between neighbouring parts' cut edges
 GRID = 3.0             # mm position step
 ROT_STEP = 10          # deg rotation step
 TRIES = 4              # part orders tried (biggest first + shuffles)
+MAX_FEED = 3000        # mm/min XY cap (gcode_validate's max_feed); a faster etch recipe runs here at power scaled by
+                       # time per mm (as bend_jig.py: ply3's 100 % F5000 -> 60 % F3000)
 
 
 # ---------------------------------------------------------------- part files
@@ -96,7 +98,8 @@ class Placed:
 def _place_one(part, used, ub, stock, gap, grid, rot_step):
     """best (score, angle, dx, dy) for part on a plate whose parts' union is `used` (None if empty), or None"""
     W, H = stock
-    keep_out = prepared.prep(used.buffer(gap, join_style=2)) if used is not None else None
+    # exactly GAP apart is fine (a hair less than GAP in the keep-out)
+    keep_out = prepared.prep(used.buffer(gap - 1e-6, join_style=2)) if used is not None else None
     best = None
     for a in range(0, 360, rot_step):
         r = affinity.rotate(part.geom, a, origin=(0, 0))
@@ -181,6 +184,9 @@ def plate_lines(plate, material, title="", notes=()):
     ejob = None
     if etches:
         ejob = gcode.job(material, recipe="etch")
+        if ejob.feed_mm_per_min > MAX_FEED:
+            ejob = gcode.job(material, recipe="etch", feed_mm_per_min=MAX_FEED,
+                             power_percent=round(ejob.power_percent * MAX_FEED / ejob.feed_mm_per_min, 1))
         etches = gcode.order(etches)
     names = {}
     for pl in plate:

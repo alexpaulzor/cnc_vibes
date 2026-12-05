@@ -61,3 +61,9 @@ def test_plate_writes_through_quickcut(tmp_path):
     assert len(out) == 1 and out[0].name.startswith("test_plate_") and out[0].name.endswith("_mdf3.gcode")
     text = out[0].read_text()
     assert "; frame:" in text and "; park:" in text and "a, b x2" in text
+
+
+def test_etch_is_kept_under_the_feed_cap(tmp_path):
+    a = quickplate.save_part(tmp_path / "a.json", box(0, 0, 60, 30), name="a", etch=[[(5, 5), (40, 5)]])
+    out = quickplate.plate([a], (200, 150), "ply3", tmp_path, "etch_plate", preview=False, **FAST)
+    assert "; etch:" in out[0].read_text()
