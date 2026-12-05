@@ -254,7 +254,7 @@ def nest(g, sheet_mm=STOCK_MM, margin_mm=5.0, gap_mm=2.0):
     return placed
 
 
-def compact_layout(feet, margin_mm=2.0):
+def compact_layout(feet, margin_mm=2.0, long_axis="x"):
     """Turn a group of feet to its smallest bounding rectangle (aligned with
     the group's minimum rotated rectangle), long side along X, and set it
     margin_mm off the origin -- for cutting a few feet from a scrap. Returns
@@ -267,7 +267,7 @@ def compact_layout(feet, margin_mm=2.0):
     (x0, y0), (x1, y1), (x2, y2) = c[0], c[1], c[2]
     e1, e2 = math.dist((x0, y0), (x1, y1)), math.dist((x1, y1), (x2, y2))
     ax, ay = ((x1 - x0, y1 - y0) if e1 >= e2 else (x2 - x1, y2 - y1))
-    ang = -math.degrees(math.atan2(ay, ax))
+    ang = -math.degrees(math.atan2(ay, ax)) + (90.0 if long_axis == "y" else 0.0)
     feet = [affinity.rotate(f, ang, origin=(0, 0)) for f in feet]
     b = unary_union(feet).bounds
     feet = [affinity.translate(f, margin_mm - b[0], margin_mm - b[1]) for f in feet]
@@ -452,6 +452,9 @@ def main():
                     help="instead of the sheet: 1 foot and 2 feet (stacked head-to-tail) on the "
                          "smallest footprint, origin at a scrap's corner -> stand_feet_1x/2x.gcode")
     ap.add_argument("--scrap-margin", type=float, default=2.0, help="mm from the scrap's edges")
+    ap.add_argument("--scrap-upright", action="store_true",
+                    help="with --scrap: long side along Y (stand_feet_<n>x_up_...), for cutting up "
+                         "a narrow scrap strip and re-zeroing Y between parts")
     a = ap.parse_args()
     out = Path(a.out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -467,7 +470,7 @@ def main():
     g, info, feet = res
     fwd, back = stability(info)
     if a.scrap:
-        _scrap(out, g, info, material, a.angle, a.scrap_margin)
+        _scrap(out, g, info, material, a.angle, a.scrap_margin, a.scrap_upright)
         return
     paths = []
     for f in feet:  # hole first, then outline (the part stays put while its hole is cut)
@@ -504,7 +507,7 @@ def main():
               f"frame band there {band:.0f}mm deep -> {out}/frame_notches.gcode")
 
 
-def _scrap(out, g, info, material, angle, margin):
+def _scrap(out, g, info, material, angle, margin, upright=False):
     """1x and 2x feet for a scrap: each group turned to its smallest box
     (compact_layout), margin mm off the origin; holes before each outline."""
     import display_stand as DS
@@ -512,7 +515,7 @@ def _scrap(out, g, info, material, angle, margin):
 
     two, _wh = pair_feet(g, stack=True)
     for n, group in ((1, [g]), (2, two)):
-        feet, (w, h) = compact_layout(group, margin)
+        feet, (w, h) = compact_layout(group, margin, "y" if upright else "x")
         paths = []
         for f in feet:  # hole first, then outline (the part stays put while its hole is cut)
             paths += [list(r.coords) for r in f.interiors]
@@ -525,7 +528,8 @@ def _scrap(out, g, info, material, angle, margin):
             f"Y {margin:.1f}..{margin + h:.1f} -> scrap at least {need[0]:.1f} x {need[1]:.1f}mm"])
         import gcode as _qc  # quickcut: standard name stand_feet_<n>x_<W>x<H>_<material>.gcode
         material_id = re.search(r";MATERIAL: (\S+)", gc).group(1)
-        gpath = _qc.write_std(out / f"stand_feet_{n}x.gcode", gc, material_id, validate=False)
+        stem = f"stand_feet_{n}x" + ("_up" if upright else "")
+        gpath = _qc.write_std(out / f"{stem}.gcode", gc, material_id, validate=False)
         k = 6.0
         W, H = int(need[0] * k), int(need[1] * k)
         img = Image.new("RGB", (W, H), (235, 220, 190))

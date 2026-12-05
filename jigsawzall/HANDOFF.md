@@ -42,8 +42,12 @@ and push on `claude/funny-mccarthy-gh3t8s`. Outputs Alex cuts go in
 - No long thin planks: Alex rejected 70 × 26 mm pieces. Keep pieces
   roughly as wide as tall.
 - **No single piece for a whole half of the centre disc**, or any huge piece.
-- Every piece must interlock (have a tab somewhere). A piece whose seams are
-  all plain is loose: avoid.
+- Every piece must interlock (have a tab somewhere). **QA enforces it**
+  (`tabless_pieces`, Dec 2026): a piece with no tab and no socket is a QA
+  defect, in the variant search and the final report. Before that, plain
+  seams only counted as "dropped" and a layout with ~19 gripless pieces
+  passed (Alex: "no tabs on so many parts and still passing QA"). Never call
+  a file clean without zero tabless pieces.
 - Tabs need room: ~24 mm of seam between junctions (`center_arc_min_mm`).
 
 **Letters / layout**
@@ -111,18 +115,34 @@ and push on `claude/funny-mccarthy-gh3t8s`. Outputs Alex cuts go in
   edge, `NOTCH_OVERRUN_MM`) to the slot end and back. No more 2 mm slices
   (Alex, Nov 2026: X −1 is well inside the machine's X travel from the
   work zero).
-- **12" stock (Dec 2026 ply3 batch, 304.8mm square):** `--stock-mm 304.8`
-  keeps the disc centred (every pass moves (304.8 - 290) / 2 = 7.4mm).
-  Alex's layout for it: `--corner-feet --feet-edge left --frame-notches
-  --notch-edge right` -- feet from the two left-hand corners (base on X0),
-  notches on the right edge to X 305.8, and the top-left foot's OUTLINE (up
-  to the stock's top edge, nearest the Y end stop) is the very last pass.
+- **12" stock (Dec 2026 ply3 batch, 304.8 mm square) -- current settings:**
+  `--stock-mm 304.8 --frame-notches --notch-edge right` and **no feet**.
+  The disc stays centred: every pass moves (304.8 - 290) / 2 = 7.4 mm, so the
+  puzzle spans 7.4..297.4 and the notches run X 292.8..305.8 (1 mm past the
+  right edge). Frame trace X 0..305.8, Y 0..297.4. Cut OK (THE BEARS, Dec
+  2026: "it turned out great").
+  - It stands on the RIGHT edge (the notches), so that edge is the display
+    bottom and the left edge the top. Lay text out for that:
+    `--center-span FIRST,LAST --center-at-deg 270` centres the top names on
+    the bed's left side; `--mirror-words` flips the words that sit along the
+    bed's right side so they read upright along the display bottom (list
+    them in reverse reading order: `...+BEARS+THE --mirror-words BEARS,THE`
+    reads THE BEARS).
+  - Feet from the sheet's corners (`--corner-feet --feet-edge left`, the
+    top foot's outline last, started at its lowest point on the left edge
+    and run inward then up) work, but Alex chose no feet on the sheet: the
+    foot-shaped holes read as a chunk missing from the frame. Clean corner
+    chamfers don't fit (the frame is only 7.4 mm wide mid-side); a foot that
+    IS the corner is an open idea (stability needs modelling).
 - **Feet are NOT part of the puzzle job any more** (Alex: a nicer product;
   the bottom corner foot sat right on the stock edge, not symmetric with
   the top one). Don't pass `--corner-feet` (the flag still works).
 - Feet from scrap: `python3 scripts/stand_feet_sheet.py out/final --scrap`
   writes 1× and 2× (stacked head-to-tail): `out/final/stand_feet_2x_107x40_ply3.gcode`
   cuts both feet from a 109 × 41.3 mm scrap, X0 Y0 at the scrap's corner.
+  `--scrap-upright` turns them long-side-along-Y
+  (`stand_feet_2x_up_40x107_ply3.gcode`, scrap >= 41.3 × 109 mm): Alex cuts
+  one, re-zeros Y at its top and cuts the next up a narrow strip.
 - **File names: `<part>_<variant>_<W>x<H>_<material>.gcode`** (Alex: the
   convention every session uses; W x H = the cut moves' extent rounded up,
   set by quickcut). `ring_prototype --gcode` and `stand_feet_sheet --scrap`
@@ -153,6 +173,25 @@ and push on `claude/funny-mccarthy-gh3t8s`. Outputs Alex cuts go in
   to a file in one call and `kill` them in a second.
 
 ## Finished puzzles (in `out/final/`)
+
+- `bears_nofeet_s3_306x298_ply3.gcode` (Dec 2026, cut, "turned out great"):
+  JERRY / CLAIRE / THE BEARS outside, the whole "Happy Birthday" melody as
+  an inner ring of chunky cut notes on an etched staff (`--inner-font music`,
+  `scripts/music_font.py`), no centre text, 12" stock, display-oriented.
+  Made with:
+  `ring_prototype.py JERRY+CLAIRE+BEARS+THE --ornament heart,heart,none,heart
+  --mirror-words BEARS,THE --center-span JERRY,CLAIRE --center-at-deg 270
+  --inner-words WAGCB+WAGDC+WHECBA+XECDC --inner-font music --inner-ornament
+  none --inner-rows 3 --inner-cap-mm 22 --inner-rim-mm 4 --hub-r-min-mm -1
+  --rim-mm 24 --hub-ring-mm 20 --cap-max-mm 18 --cap-min-mm 18 --font geo
+  --pack-words --keep-seams --material ply3 --outline-etch-mm 1.0
+  --etch-smooth-mm 0.10 --etch-feed 2000 --etch-power 60 --stock-mm 304.8
+  --frame-notches --notch-edge right --seed 3` (then feet stripped).
+  Lessons: narrowing the rim / bands below ~24 / 20 mm to fit more text
+  starves the caps of tab room (tabless pieces); squeeze the least important
+  ring (here the notes) first; outer names >= centre text.
+- Also cut since the BROWN notes below: BROWN (spoked flat centre), HARVEY,
+  DEVOS (`--inner-words` second ring of names, no rotating hub), VALDEZ.
 
 - `parker_mcguire_s1.gcode`: MELODY/SHANE/LUCA/AURELIA + PARKER/MCGUIRE,
   round font, left-edge notches last.
