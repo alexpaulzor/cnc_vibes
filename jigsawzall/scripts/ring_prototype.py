@@ -3938,6 +3938,21 @@ def _center_word_index(spec, words):
     return words.index(spec.upper())
 
 
+def _edge_first_loop(ring):
+    """The top-left foot's outline as one closed path, started at its LOWEST
+    point on the left stock edge and run inward first, then up the inside
+    edge (Alex): if the Y end stop trips near the top, everything that shapes
+    the foot is already cut and only the stretch along the stock edges is
+    left, easy to finish with a knife."""
+    xmin = min(x for x, _y in ring)
+    i0 = min((k for k, (x, _y) in enumerate(ring) if x <= xmin + 0.3), key=lambda k: ring[k][1])
+    pts = ring[i0:] + ring[:i0]
+    nxt, prv = pts[1], pts[-1]
+    if nxt[0] < prv[0]:  # first move would run along the edge: go the other way round
+        pts = [pts[0]] + pts[1:][::-1]
+    return pts + [pts[0]]
+
+
 def corner_feet_pass(material, side="left"):
     """G-code for two keyed stand feet cut from the puzzle sheet's corners on
     `side` (stand_feet_sheet.corner_feet): each foot's holes, then its
@@ -3952,7 +3967,7 @@ def corner_feet_pass(material, side="left"):
     top, bot = SF.corner_feet(g, side)
     paths = [list(r.coords) for r in bot.interiors] + [list(bot.exterior.coords)]
     paths += [list(r.coords) for r in top.interiors]
-    last = [list(top.exterior.coords)]
+    last = [_edge_first_loop(list(top.exterior.coords)[:-1])]
     if side != "left":
         paths, last = paths + last, None
     gap = min(f.distance(Point(145.0, 145.0).buffer(145.0, quad_segs=128).exterior)
