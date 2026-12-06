@@ -38,3 +38,6 @@ Layouts go through `quickcut/quickplate.py`: a script saves each shape as a part
 `quickplate.plate(files, stock, material, out_dir, stem)` rotates and nests them on the stock
 (duplicates = more copies, parts inside other parts' holes, spill to more plates) and writes each
 plate through `gcode.write()`. So: geometry -> part files -> quickplate -> quickcut.
+Nesting scores every rotation x 1 mm position at once (FFT of part mask vs keep-out), checks the
+pick on exact geometry (>= gap, inside stock), and runs a local search over part order (`tries`
+layouts); raise `tries` for a tighter layout, lower it (or raise `grid`) for speed.
