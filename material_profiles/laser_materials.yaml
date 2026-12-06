@@ -315,6 +315,35 @@
       excessive, drop power 10% before adding passes. Good cheap
       stock for puzzle-fit tolerance tests and machine-tram checks.
 
+- id: leather2
+  family: leather
+  thickness_mm: 2.0   # vegetable-tanned, ~5 oz; NOT measured yet
+  fit:
+    kerf_mm: 0.20
+    slot_extra_mm: 0.0
+    verified: |
+      NOT YET. 0.20 is a guess (leather chars back more than ply). Cut a
+      hole coupon and measure.
+  laser:
+    power_percent: 100
+    feed_mm_per_min: 400
+    passes: 2
+    notes: |
+      UNCALIBRATED starting guess (no test cut yet). VEG-TAN ONLY: chrome-tanned
+      leather gives off chromium compounds when lasered. Air assist on, smoke is
+      heavy and smells. If the back skin still holds, add a pass rather than
+      slowing down (dwell chars the edge and makes it brittle). Wipe the soot off
+      the edge with a damp cloth; burnish if you like.
+  etch:
+    power_percent: 20
+    feed_mm_per_min: 3000
+    passes: 1
+    mode: static
+    notes: |
+      UNCALIBRATED starting guess. Leather darkens at far less energy than wood:
+      etch a scrap first (cnc_calibrate/etch_matrix_cal.py) and pick the lightest
+      setting that reads dark brown without cutting into the grain.
+
 # NEVER cut these with a laser — release toxic gases:
 #   - PVC (any color, any thickness): chlorine gas + corrodes machine
 #   - Polycarbonate / Lexan: burns, fumes, doesn't cut cleanly
