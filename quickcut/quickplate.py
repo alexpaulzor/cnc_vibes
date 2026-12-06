@@ -49,7 +49,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import gcode  # noqa: E402
 
-GAP = 3.0              # mm between neighbouring parts' cut edges
+GAP = 1.0              # mm between neighbouring parts' cut edges (1 mm is plenty in ply3)
 GRID = 1.0             # mm position step (the lattice the candidate positions are scored on)
 ROT_STEP = 10          # deg rotation step
 TRIES = 60             # layouts built (biggest first, then a local search over the part order)
