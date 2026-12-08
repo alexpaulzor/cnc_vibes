@@ -3614,6 +3614,9 @@ def main():
     ap.add_argument("--hub-r-min-mm", type=float, default=None,
                     help="smallest center-disc radius (default 22); raise it for bigger center text "
                          "when there are few outer names")
+    ap.add_argument("--center-line-gap-mm", type=float, default=None,
+                    help="flat two-line centre: wood between the lines (default 3, at least the "
+                         "5mm letter gap); wider gives the hub's spokes room where they meet")
     ap.add_argument("--hub-piece-mm", type=float, default=None,
                     help="max chord of a hub-disc wedge (default 62); lower = more spokes")
     ap.add_argument("--rim-mm", type=float, default=None,
@@ -3757,6 +3760,7 @@ def main():
         **({"cap_h_min_mm": a.cap_min_mm} if a.cap_min_mm is not None else {}),
         **({"rim_mm": a.rim_mm} if a.rim_mm is not None else {}),
         **({"hub_piece_mm": a.hub_piece_mm} if a.hub_piece_mm is not None else {}),
+        **({"center_text_gap_mm": a.center_line_gap_mm} if a.center_line_gap_mm is not None else {}),
         **({"hub_r_min_mm": a.hub_r_min_mm} if a.hub_r_min_mm is not None else {}),
         **({"target_w_mm": a.target_w_mm} if a.target_w_mm is not None else {}),
         pack_words=a.pack_words,
