@@ -29,8 +29,11 @@ the park (laser off, X0 at the highest cut Y), refuse lines of 255+ characters (
 Grbl_ESP32 SD job silently) and file names over 57 characters (a 77-character name crashed the
 controller mid-job), and run `gcode_validate`. Standard cuts use `gcode.cut()`
 (static M3, warmup wiggle on every path, recipe passes, loop overlap) and `gcode.order()`
-(middle-out: contents before their container, with short travel). Materials: `gcode.job()`
-/ `gcode.fit()` with the short ids (mdf3, ply3, birch3 ...). New rules go in quickcut,
+(middle-out: contents before their container, with short travel). Etches use `gcode.etch()`: every
+stroke traced twice (open strokes out and back, loops round twice), no warmup wiggle, decimated to the
+recipe's min segment; an etch recipe's power is set for those two traces. Materials: `gcode.job()`
+/ `gcode.fit()` with the short ids (mdf3, ply3, birch3 ...). `gcode.job()` holds a recipe under the machine
+profile's XY feed cap (power scaled by time per mm). New rules go in quickcut,
 once. `quickcut/tests/test_single_entry.py` fails any emitter that bypasses it.
 
 Layouts go through `quickcut/quickplate.py`: a script saves each shape as a part file

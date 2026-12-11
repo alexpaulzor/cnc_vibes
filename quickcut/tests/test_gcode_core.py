@@ -1,5 +1,6 @@
 """quickcut.gcode / order / frame: the single laser G-code core."""
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -152,15 +153,34 @@ def test_bridged_loop_leaves_the_bridges():
     assert abs(cut_len - (40 - 2 * 2.1)) < 1e-6          # each bridge leaves width + kerf uncut
 
 
-def test_etch_linear_warmup_and_loop_laps():
-    j = gcode.CutJob(feed_mm_per_min=6000, power_percent=25, passes=1)
-    assert j.etch_lead_mm == pytest.approx(1000 * 0.25 / 60000 * 6000)        # 25 mm
-    loop = Polyline([(0, 0), (5, 0), (5, 5), (0, 5), (0, 0)], True)            # 20 mm loop: laps
-    g = gcode.etch(loop, j)
-    assert g[2] == "M3 S250" and g[-2] == "M5"
-    tick = gcode.etch(Polyline([(0, 0), (2, 0)], False), j)                    # short tick: one out-and-back
-    assert sum(l.startswith("G1") for l in tick) == 3
+def _xy(lines):
+    return [tuple(float(v) for v in re.findall(r"[XY](-?[\d.]+)", l)) for l in lines if l.startswith("G1")]
+
+
+def test_etch_traces_twice_with_no_warmup():
+    j = gcode.CutJob(feed_mm_per_min=4000, power_percent=50, passes=1)
+    tick = gcode.etch(Polyline([(0, 0), (2, 0)], False), j)                    # open: out and back, nothing more
+    assert tick[2] == "M3 S500" and tick[-2] == "M5"
+    assert _xy(tick) == [(2, 0), (0, 0)]
+    stroke = Polyline([(0, 0), (10, 0), (10, 10)], False)
+    assert _xy(gcode.etch(stroke, j)) == [(10, 0), (10, 10), (10, 0), (0, 0)]
+    loop = Polyline([(0, 0), (5, 0), (5, 5), (0, 5)], True)                     # loop: round twice, same way
+    assert _xy(gcode.etch(loop, j)) == [(5, 0), (5, 5), (0, 5), (0, 0)] * 2
+    j2 = gcode.CutJob(4000, 50, 2)                                              # passes = round trips
+    assert len(_xy(gcode.etch(stroke, j2))) == 8 and len(_xy(gcode.etch(loop, j2))) == 16
     assert gcode.etch(Polyline([(0, 0), (2, 0)], False), gcode.CutJob(1000, 50, 1, mode="dynamic"))[2] == "M4 S500"
+
+
+def test_etch_decimates_to_the_min_segment():
+    dense = Polyline([(i * 0.1, 0) for i in range(101)], False)                # 0.1 mm steps over 10 mm
+    pts = _xy(gcode.etch(dense, gcode.CutJob(4000, 50, 1, min_segment_mm=0.5)))
+    assert pts[len(pts) // 2 - 1] == (10, 0) and pts[-1] == (0, 0)
+    assert min(math.dist(a, b) for a, b in zip(pts, pts[1:]) if a != b) >= 0.5 - 1e-9
+
+
+def test_ply3_etch_recipe():
+    e = gcode.job("ply3", recipe="etch")
+    assert e.feed_mm_per_min == 4000 and e.passes == 1 and e.min_segment_mm >= 0.3
 
 
 def test_combine_one_preamble_frame_and_park():

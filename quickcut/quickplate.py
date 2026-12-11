@@ -53,8 +53,6 @@ GAP = 1.0              # mm between neighbouring parts' cut edges (1 mm is plent
 GRID = 1.0             # mm position step (the lattice the candidate positions are scored on)
 ROT_STEP = 10          # deg rotation step
 TRIES = 60             # layouts built (biggest first, then a local search over the part order)
-MAX_FEED = 3000        # mm/min XY cap (gcode_validate's max_feed); a faster etch recipe runs here at power scaled by
-                       # time per mm (as bend_jig.py: ply3's 100 % F5000 -> 60 % F3000)
 
 
 # ---------------------------------------------------------------- part files
@@ -355,10 +353,7 @@ def plate_lines(plate, material, title="", notes=()):
     cuts = gcode.order(cuts)
     ejob = None
     if etches:
-        ejob = gcode.job(material, recipe="etch")
-        if ejob.feed_mm_per_min > MAX_FEED:
-            ejob = gcode.job(material, recipe="etch", feed_mm_per_min=MAX_FEED,
-                             power_percent=round(ejob.power_percent * MAX_FEED / ejob.feed_mm_per_min, 1))
+        ejob = gcode.job(material, recipe="etch")          # gcode.job holds it under the profile's XY feed cap
         etches = gcode.order(etches)
     names = {}
     for pl in plate:
