@@ -8,9 +8,9 @@ with `write()`. That is where the shop rules live, once:
     on every path; recipe passes (open paths ping-pong, loops repeat); closed loops overlap the
     warmup distance past their start; M5 after every cut (never a G0 with the beam on)
   * mode: "static" (M3, the default: constant power, what a weak diode needs) or "dynamic" (M4)
-  * etch(): a light score per stroke: warmup = the recipe's fixed lead-in, else the linear model
-    (the cut warmup scaled by power); loops follow through past the start (laps until warm), open
-    strokes ping-pong over themselves first (one out-and-back on a short tick); optional G2/G3 arc
+  * etch(): a light score per stroke, traced twice with NO warmup wiggle: open strokes out and
+    back, loops round twice (2x coverage, every point once with the beam warm); points decimated to
+    the job's min segment (fast etch feeds starve the planner on tiny segments); optional G2/G3 arc
     fitting or smoothing (arcfit.py) through moves()
   * raster(): M4 dynamic image engraving, S0 on every travel
   * bridged() / bridge_chains(): cut paths with uncut bridges (knock-outs, letter counters)
@@ -94,7 +94,8 @@ class CutJob:
     @property
     def etch_lead_mm(self) -> float:
         """etch warmup distance: the fixed lead-in, else the linear model (the cut warmup time
-        scaled by power, at this feed): a 25 % score warms up for a quarter of a cut's time"""
+        scaled by power, at this feed). etch() no longer emits a warmup (it traces every stroke
+        twice); this only spaces consecutive etch starts apart (jigsawzall nearest_safe)"""
         if self.lead_in_mm is not None:
             return float(self.lead_in_mm)
         return max(0.0, self.warmup_ms * self.power_percent / 100.0) / 60_000.0 * self.feed_mm_per_min
@@ -144,8 +145,26 @@ def job(material_id: str, recipe: str = "laser", s_full_power: int = 1000, **ove
               mode=r.get("mode", "static"))
     if recipe == "etch":
         kw["lead_in_mm"] = r.get("lead_in_mm")     # None: the linear warmup model
+    if "min_segment_mm" in r:
+        kw["min_segment_mm"] = float(r["min_segment_mm"])
     kw.update(override)
+    cap = max_feed_xy()
+    if kw["feed_mm_per_min"] > cap:          # over the machine's XY cap: run at the cap, power scaled by time per mm
+        kw["power_percent"] = round(kw["power_percent"] * cap / kw["feed_mm_per_min"], 1)
+        kw["feed_mm_per_min"] = cap
     return CutJob(**kw)
+
+
+def profile_path(profile: Path | None = None) -> Path:
+    """the machine profile gcode_validate checks against: `profile`, else $PROFILE, else default.yaml"""
+    return Path(profile or os.environ.get("PROFILE") or REPO / "cnc_vibes" / "profiles" / "default.yaml")
+
+
+def max_feed_xy(profile: Path | None = None) -> int:
+    """the profile's XY feed cap (mm/min): it must not exceed the controller's $110/$111, or GRBL
+    silently runs slower than F and a static-M3 beam over-burns"""
+    import yaml
+    return int(yaml.safe_load(profile_path(profile).read_text())["max_feed_mm_per_min"]["xy"])
 
 
 # ---------------------------------------------------------------- emission
@@ -158,7 +177,9 @@ def preamble(j: CutJob, title: str = "", notes=(), etch: CutJob | None = None) -
         f"F{j.feed_mm_per_min} x{j.passes}; warmup {j.warmup_ms:.0f}ms = {j.warmup_mm:.1f}mm",
     ]
     if etch:
-        out.append(f"; etch: {etch.power_percent:g}% F{etch.feed_mm_per_min} {etch.on}, {etch.etch_lead_mm:.2f}mm warmup")
+        out.append(f"; etch: {etch.power_percent:g}% F{etch.feed_mm_per_min} {etch.on}, traced twice (open strokes out and "
+                   f"back, loops round twice{f', x{etch.passes}' if etch.passes > 1 else ''}), no warmup wiggle, "
+                   f"min segment {etch.min_segment_mm:g}mm")
     out += [
         "; every cut: warmup wiggle (half the warmup out and back), then the passes;",
         "; closed loops overlap the warmup distance past their start; middle-out order",
@@ -232,29 +253,27 @@ def prepare(points, simplify_mm: float = 0.0, min_segment_mm: float = 0.0, smoot
 
 def etch(pl: Polyline, j: CutJob, index: int = 1, total: int = 1, arc_tol_mm: float | None = None,
          smooth_tol_mm: float | None = None) -> list[str]:
-    """one etch stroke (a score, not a cut). The warmup SPREADS the cold-start energy instead of
-    piling it up: a loop is etched, then followed round past its start for j.etch_lead_mm (laps if
-    it is shorter); an open stroke ping-pongs over itself first (warmup_wiggle), and a short tick
-    gets ONE out-and-back. Strokes are never re-traced to save a warmup (that double-etches).
-    Passes ping-pong. The points go out as given: prepare() them first."""
+    """one etch stroke (a score, not a cut), traced TWICE with no warmup wiggle: an open stroke goes
+    out and back, a loop goes round twice (continuous: no reversal stop at its start). 2x coverage,
+    and every point gets one trace with the beam already on for a full stroke length (fully warm on
+    any stroke longer than the diode's ramp). j.passes = round trips (1 = out and back, the recipe
+    power is set for that). Points are decimated to j.min_segment_mm first (not with arc / smooth
+    fitting, which want the dense trace): sub-0.3 mm segments starve GRBL's planner at fast etch
+    feeds and the static beam over-burns while it waits. prepare() traced strokes first."""
     pts = list(pl.points)
-    if len(pts) < 2:
+    if not (arc_tol_mm or smooth_tol_mm):
+        pts = decimate(pts, j.min_segment_mm)
+    if len(pts) < 2 or path_length(pts) <= 1e-9:
         return []
-    lead = j.etch_lead_mm
-    warm, tail = [], []
     if pl.closed:
-        tail = follow_through(pts, lead, laps=True)
+        if math.dist(pts[0], pts[-1]) > 1e-9:
+            pts.append(pts[0])
+        seq = pts[1:] * (2 * j.passes)                       # round and round, same direction
+        how = f"loop, round {2 * j.passes}x"
     else:
-        warm = warmup_wiggle(pts, lead)                       # ends back at pts[0]
-        if path_length(pts) < max(1.0, lead / 4):
-            warm = list(pts[1:]) + list(reversed(pts))[1:]
-    seq = []
-    for k in range(j.passes):
-        if k == 0:
-            seq += warm
-        seq += pts[1:] if k % 2 == 0 else pts[-2::-1]
-    seq += tail
-    g = [f"; --- etch {index}/{total} ({'loop' if pl.closed else 'open'}) ---",
+        seq = (pts[1:] + pts[-2::-1]) * j.passes              # out and back, ends at the start
+        how = "open, out and back" + (f" x{j.passes}" if j.passes > 1 else "")
+    g = [f"; --- etch {index}/{total} ({how}) ---",
          f"G0 X{pts[0][0]:.3f} Y{pts[0][1]:.3f}", f"{j.on} S{j.power_s}", f"F{j.feed_mm_per_min}"]
     return g + moves(pts[0], seq, arc_tol_mm, smooth_tol_mm) + ["M5", ""]
 
@@ -407,7 +426,7 @@ def check(text: str, profile: Path | None = None) -> list:
     import yaml
     sys.path.insert(0, str(REPO / "cnc_vibes" / "scripts"))
     from gcode_validate import validate
-    prof = Path(profile or os.environ.get("PROFILE") or REPO / "cnc_vibes" / "profiles" / "default.yaml")
+    prof = profile_path(profile)
     tools = yaml.safe_load((REPO / "cnc_vibes" / "profiles" / "tools.yaml").read_text())
     return validate(text, yaml.safe_load(prof.read_text()), tools)
 

@@ -30,7 +30,8 @@ envelope_mm:
   z: 100  # confirm Z travel from your manual
 
 max_feed_mm_per_min:
-  xy: 3000  # confirm for your machine
+  xy: 6000  # closed-loop X/Y steppers (2026-12): vendor sheet $110/$111=6000. Must not exceed the controller's
+            # $110/$111: GRBL silently caps F there, and a static-M3 laser then over-burns.
   z: 1000   # confirm for your machine
 
 spindle:
