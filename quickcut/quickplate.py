@@ -376,16 +376,17 @@ def plate_lines(plate, material, title="", notes=()):
 def plate(files, stock, material, out_dir, stem, gap=GAP, grid=GRID, rot_step=ROT_STEP, tries=TRIES, preview=True,
           verbose=True):
     """nest the part files (paths, duplicates allowed) on `stock` (W, H) and write one G-code file per plate through
-    gcode.write(); returns the written paths. Plate k of n is named <stem>[_pk]_<W>x<H>_<material>.gcode."""
+    gcode.write(); returns the written paths. Plate k of n is named f<id>_<stem>[_pk]_<W>x<H>_<material>.nc (see gcode.write)."""
     parts = [load_part(f) for f in files]
     plates = nest(parts, stock, gap, grid, rot_step, tries, verbose=verbose)
+    gcode.clear(out_dir, stem)   # earlier revisions, including plates this run no longer makes
     out = []
     for k, pl in enumerate(plates, 1):
         base = stem if len(plates) == 1 else f"{stem}_p{k}"
         w, h = (lambda b: (b[2], b[3]))(unary_union([p.geom() for p in pl]).bounds)
         lines = plate_lines(pl, material, title=f"{base} -- quickplate ({len(pl)} parts, plate {k}/{len(plates)})",
                             notes=[f"stock {stock[0]:g} x {stock[1]:g}"])
-        p = gcode.write(Path(out_dir) / f"{gcode.name(base, w, h, material)}.gcode", lines)
+        p = gcode.write(Path(out_dir) / f"{gcode.name(base, w, h, material)}{gcode.EXT}", lines)
         out.append(p)
         if verbose:
             print(f"  {p.name}: {len(pl)} parts")

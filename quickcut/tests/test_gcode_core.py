@@ -74,19 +74,31 @@ def test_render_adds_frame_and_park_and_validates(tmp_path):
     assert text.index("; frame:") < text.index("M3 S")
     assert "; park:" in text
     p = gcode.write(tmp_path / "x.gcode", lines)
-    assert p.read_text() == text
+    assert p.read_text().replace(f"; file: {p.name}\n", "") == text
 
 
-def test_write_refuses_long_file_names(tmp_path):
+def test_write_warns_on_long_file_names(tmp_path):
     j = gcode.job("mdf3")
     lines = gcode.preamble(j, title="t") + gcode.cut(square(10, 10, 20), j)
-    ok = "n" * (gcode.MAX_NAME - len(".gcode"))
-    assert gcode.write(tmp_path / f"{ok}.gcode", lines).name == f"{ok}.gcode"
-    with pytest.raises(gcode.GcodeError):
-        gcode.write(tmp_path / f"{ok}x.gcode", lines)
-    # the name is checked after <W>x<H> is set to the real extent (which can lengthen it)
-    with pytest.raises(gcode.GcodeError):
-        gcode.write(tmp_path / f"{'n' * (gcode.MAX_NAME - len('_1x1_mdf3.gcode'))}_1x1_mdf3.gcode", lines)
+    with pytest.warns(UserWarning):
+        gcode.write(tmp_path / f"{'n' * gcode.NAME_GUIDE}_1x1_mdf3.nc", lines)
+
+
+def test_write_file_ids(tmp_path):
+    j = gcode.job("mdf3")
+    a = gcode.preamble(j, title="t") + gcode.cut(square(10, 10, 20), j)
+    b = gcode.preamble(j, title="t") + gcode.cut(square(10, 10, 25), j)
+    p1 = gcode.write(tmp_path / "part_1x1_mdf3.gcode", a)
+    assert p1.name == "f1_part_30x30_mdf3.nc" and "; file: f1_part_30x30_mdf3.nc" in p1.read_text()
+    assert gcode.write(tmp_path / "part_1x1_mdf3.nc", a) == p1          # same content: same id, no new ledger row
+    p2 = gcode.write(tmp_path / "part_1x1_mdf3.nc", b)                  # revision: next id, old revision removed
+    assert p2.name == "f2_part_35x35_mdf3.nc" and not p1.exists()
+    p3 = gcode.write(tmp_path / "other_1x1_mdf3.nc", a)                 # other part: next id, part's file kept
+    assert p3.name == "f3_other_30x30_mdf3.nc" and p2.exists()
+    assert [r.split("\t")[0] for r in gcode.LEDGER.read_text().splitlines()[1:]] == ["1", "2", "3"]
+    (tmp_path / "f2_part_35x35_mdf3.png").write_text("")
+    (tmp_path / "part_p9_2x2_mdf3.gcode").write_text("")
+    assert len(gcode.clear(tmp_path, "part")) == 3                       # f2 .nc + .png + a legacy plate
 
 
 def test_render_refuses_long_lines_and_violations():

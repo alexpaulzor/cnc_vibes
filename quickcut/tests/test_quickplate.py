@@ -58,7 +58,7 @@ def test_plate_writes_through_quickcut(tmp_path):
     a = quickplate.save_part(tmp_path / "a.json", box(0, 0, 60, 30), name="a")
     b = quickplate.save_part(tmp_path / "b.json", Point(0, 0).buffer(15, 32), name="b")
     out = quickplate.plate([a, b, b], (200, 150), "mdf3", tmp_path, "test_plate", preview=False, **FAST)
-    assert len(out) == 1 and out[0].name.startswith("test_plate_") and out[0].name.endswith("_mdf3.gcode")
+    assert len(out) == 1 and out[0].name.startswith("f1_test_plate_") and out[0].name.endswith("_mdf3.nc")
     text = out[0].read_text()
     assert "; frame:" in text and "; park:" in text and "a, b x2" in text
 

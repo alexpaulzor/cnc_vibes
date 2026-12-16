@@ -32,6 +32,7 @@ with `write()`. That is where the shop rules live, once:
 """
 from __future__ import annotations
 
+import datetime
 import math
 import os
 import re
@@ -52,9 +53,12 @@ from paths import CutIndex, bridge_chains, fuse_touching, trim_recut_ends  # noq
 
 DEFAULT_WARMUP_MS = 1000.0     # the diode's cold-start ramp to full optical power
 MAX_LINE = 255                 # Grbl_ESP32 SDCard.cpp readFileLine(fileLine, 255)
-MAX_NAME = 57                  # file name incl. .gcode: a 77-char name jolted the AnoleX to a hard stop mid-frame, 3 times
-                               # at the same spot (2026-11-27); the same job renamed to 42 chars ran fine. 57 = the longest
-                               # name known to have run; the real limit is somewhere in 58..77 (unconfirmed, maybe 64)
+NAME_GUIDE = 40                # a guideline, not a hard stop (Alex, 2026-12-16). History: a 77-char name jolted the AnoleX
+                               # to a hard stop mid-frame, 3 times (2026-11-27); 42 and 57 ran. The limit looks like it is on
+                               # the whole SD path, folders included (a 38-char name in a 20-char date folder refused, 32 in
+                               # the same folder ran), so keep names short and folders shallow; write() only warns past this
+EXT = ".nc"                    # common G-code extension (Fusion/Mach3/GRBL senders); 3 chars shorter than .gcode
+LEDGER = Path(os.environ.get("QUICKCUT_LEDGER") or REPO / "gcode_ids.tsv")   # the running file ids, committed in git
 PARK_MARK = "; park:"
 
 
@@ -399,7 +403,7 @@ def cut_extent(lines):
 
 def std_path(out_dir, base, lines, material_id) -> Path:
     w, h = cut_extent(lines)
-    return Path(out_dir) / f"{name(base, w, h, material_id)}.gcode"
+    return Path(out_dir) / f"{name(base, w, h, material_id)}{EXT}"
 
 
 def check(text: str, profile: Path | None = None) -> list:
@@ -429,21 +433,80 @@ def render(lines, validate: bool = True) -> str:
     return text
 
 
-def write(path, lines, validate: bool = True) -> Path:
+_DIMS = re.compile(r"^(?P<base>.*)_(?P<w>\d+)x(?P<h>\d+)_(?P<mat>[^_]+)$")
+_ID = re.compile(r"^f\d+_")
+
+
+def _ledger_rows():
+    if not LEDGER.exists():
+        return []
+    return [l.split("\t") for l in LEDGER.read_text().splitlines() if l and not l.startswith("#")]
+
+
+def clear(out_dir, stem):
+    """remove every earlier revision of <stem> (and its plates <stem>_p<k>) in out_dir: any id, any W x H, any
+    material, .nc / .gcode / .png, with or without the f<N>_ prefix. Returns the removed paths."""
+    pat = re.compile(rf"^(f\d+_)?{re.escape(stem)}(_p\d+)?_\d+x\d+_[^_.]+\.(nc|gcode|png)$")
+    out = []
+    for f in Path(out_dir).glob("*") if Path(out_dir).exists() else []:
+        if pat.match(f.name):
+            f.unlink()
+            out.append(f)
+    return out
+
+
+def write(path, lines, validate: bool = True, file_id: bool = True) -> Path:
     """the one way to write laser G-code: finish, check, write. A <W>x<H> in the file name is set to the job's real
-    bounding box (its cut moves, rounded up to whole mm), so the name always says how much stock it uses. Refuses a file
-    name longer than MAX_NAME characters (the controller crashed on a long one)."""
+    bounding box (its cut moves, rounded up to whole mm), so the name always says how much stock it uses.
+
+    file_id (default): the file is named f<N>_<stem>.nc, N from the running ledger (gcode_ids.tsv at the cnc_vibes
+    root: one id for every G-code file produced, from any repo using quickcut), so a file on the machine says which
+    revision it is. Identical content under the same stem keeps its id (regenerating changes nothing); anything else
+    gets the next id. Earlier revisions of the same part (other ids, other W x H, old .gcode) in the same folder are
+    removed. A "; file:" comment line in the G-code carries the name too. Names past NAME_GUIDE characters only warn.
+    QUICKCUT_NO_ID=1 (tests, scratch runs) writes without an id."""
+    import hashlib
+    import warnings
     text = render(lines, validate)
     path = Path(path)
-    m = list(re.finditer(r"_(\d+)x(\d+)(?=_|$)", path.stem))
+    stem = _ID.sub("", path.stem)
+    m = list(re.finditer(r"_(\d+)x(\d+)(?=_|$)", stem))
     if m:
         w, h = cut_extent(text.splitlines())
         dims = f"_{math.ceil(w - 1e-9)}x{math.ceil(h - 1e-9)}"
         a, b = m[-1].span()
-        path = path.with_name(path.stem[:a] + dims + path.stem[b:] + path.suffix)
-    if len(path.name) > MAX_NAME:
-        raise GcodeError(f"file name {path.name!r} is {len(path.name)} characters; the AnoleX controller crashed mid-job on a "
-                         f"77-character name (motors stopped dead, screen still said run): keep it to {MAX_NAME}")
+        stem = stem[:a] + dims + stem[b:]
+    if file_id and not os.environ.get("QUICKCUT_NO_ID"):
+        sha = hashlib.sha256(text.encode()).hexdigest()[:16]
+        rows = _ledger_rows()
+        hit = [r for r in rows if len(r) > 2 and r[1] == stem and r[2] == sha]
+        if hit:
+            n = int(hit[-1][0])
+        else:
+            n = max((int(r[0]) for r in rows if r and r[0].isdigit()), default=0) + 1
+            new = not LEDGER.exists()
+            LEDGER.parent.mkdir(parents=True, exist_ok=True)
+            with LEDGER.open("a") as f:
+                if new:
+                    f.write("# id\tstem\tsha256[:16] of the G-code (before the ; file: line)\tUTC time\n")
+                f.write(f"{n}\t{stem}\t{sha}\t{datetime.datetime.now(datetime.timezone.utc):%Y-%m-%dT%H:%M:%SZ}\n")
+        keep = f"f{n}_{stem}"
+        g = _DIMS.match(stem)
+        for old in path.parent.glob("*") if path.parent.exists() else []:
+            if old.suffix not in (".nc", ".gcode", ".png") or old.stem == keep:
+                continue
+            o = _ID.sub("", old.stem)
+            go = _DIMS.match(o)
+            if o == stem or (g and go and (go["base"], go["mat"]) == (g["base"], g["mat"])):
+                old.unlink()
+        path = path.with_name(keep + EXT)
+        first, _, rest = text.partition("\n")
+        text = f"{first}\n; file: {path.name}\n{rest}"
+    else:
+        path = path.with_name(stem + path.suffix)
+    if len(path.name) > NAME_GUIDE:
+        warnings.warn(f"{path.name} is {len(path.name)} characters (guide {NAME_GUIDE}); the controller has stopped dead "
+                      f"on long names, counting the folders on the card", stacklevel=2)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
     return path
