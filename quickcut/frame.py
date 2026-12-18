@@ -11,12 +11,20 @@ marked. It also shows you where the job will land.
 The extent is every X/Y the file reaches (cuts, travel, park, arcs over their actual sweep),
 in absolute coordinates. Files that switch to G91 (relative) are left alone, with a comment saying why.
 The frame goes right before the first move, after the preamble's mode lines (G21/G90/M5...).
+
+After the trace the head goes to the origin (X0 Y0) and fires a DOT_S-second static dot there at the
+file's own first laser power, then waits PAUSE_S seconds with the laser off: if the dot isn't on
+the stock's corner, kill the job then, before anything else is marked. (A file with no M3/M4 gets
+no dot.)
 Part of quickcut (the single laser G-code core). gcode.write() applies it to every file.
 """
 import math
 import re
 
 MARK = "; frame:"
+DOT_S = 0.5      # origin dot: beam on, standing still
+PAUSE_S = 1.0    # then laser off: time to kill the job if the dot is off the stock's corner
+_ON = re.compile(r"^\s*(M[34])\b[^;(]*?\bS\s*(\d+(?:\.\d+)?)", re.I)
 _WORD = re.compile(r"([GMXYIJ])\s*(-?\d+(?:\.\d+)?)", re.I)
 
 
@@ -77,14 +85,30 @@ def _arc_extent(x0, y0, x1, y1, cx, cy, cw):
     return xs, ys
 
 
-def frame_lines(ext, feed=None):
+def first_power(lines):
+    """the S of the file's first M3/M4 (with an S on the same line), or None"""
+    for line in lines:
+        m = _ON.match(line)
+        if m and float(m.group(2)) > 0:
+            return m.group(2)
+    return None
+
+
+def origin_dot(s):
+    """G0 to X0 Y0, a static dot for DOT_S, laser off, PAUSE_S to abort. G1 mode first: Grbl's laser
+    mode keeps the beam off while the motion mode is G0; M3 (constant power) stays on standing still."""
+    return [f"; origin dot: {DOT_S:g}s at S{s} on X0 Y0, then {PAUSE_S:g}s laser off: not on the corner? kill it now",
+            "G0 X0 Y0", "G1 F600", f"M3 S{s}", f"G4 P{DOT_S:g}", "M5", f"G4 P{PAUSE_S:g}"]
+
+
+def frame_lines(ext, feed=None, dot_s=None):
     x0, y0, x1, y1 = ext
     out = [f"{MARK} rapid trace of the job's extent, laser OFF: x {x0:.3f} to {x1:.3f}, y {y0:.3f} to {y1:.3f}",
            "; (an endstop or alarm here means the job won't fit from this zero: nothing has been marked yet)",
            "M5"]
     for px, py in ((x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)):
         out.append(f"G0 X{px:.3f} Y{py:.3f}")
-    return out
+    return out + (origin_dot(dot_s) if dot_s else [])
 
 
 def add_frame(lines):
@@ -101,21 +125,21 @@ def add_frame(lines):
     for i, line in enumerate(lines):
         c = _code(line)
         if c and re.search(r"[XY]\s*-?\d", c) and re.match(r"G0?[0-3]\b|[XY]", c):
-            return lines[:i] + frame_lines(ext) + [""] + lines[i:]
+            return lines[:i] + frame_lines(ext, dot_s=first_power(lines)) + [""] + lines[i:]
     return lines
 
 
 def strip_frame(lines):
     """the same lines with any frame block removed (to re-frame a combined program)"""
-    lines, out, skip = list(lines), [], 0
+    lines, out, skip = list(lines), [], False
     for line in lines:
         if skip:
-            skip -= 1
+            skip = line.strip() != ""
             continue
         if line.startswith(MARK):
             if "none (" in line:
                 continue
-            skip = 8                       # endstop note, M5, 5 x G0, blank
+            skip = True                    # the block runs to its blank line (trace + origin dot)
             continue
         out.append(line)
     return out

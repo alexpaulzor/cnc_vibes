@@ -24,7 +24,8 @@ figure by even a small factor can produce a bad or unsafe cut.
 `quickcut/gcode.py` is the single point of entry for laser G-code in this repo and in
 scads/marbles. Every file is finished by `gcode.render()` / written by `gcode.write()`,
 which add the frame pass (rapid laser-off trace of the job's full X/Y extent before the
-first move, so a job that won't fit hits an endstop before the laser marks anything) and
+first move, so a job that won't fit hits an endstop before the laser marks anything; then a
+0.5 s static dot at X0 Y0 and a 1 s laser-off pause, so a bad zero can be killed after one dot) and
 the park (laser off, X0 at the highest cut Y), refuse lines of 255+ characters (they end a
 Grbl_ESP32 SD job silently), warn on file names over 40 characters (long names have crashed the
 controller mid-job; the limit seems to count the SD folders too), and run `gcode_validate`. Standard cuts use `gcode.cut()`

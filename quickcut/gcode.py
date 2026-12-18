@@ -19,7 +19,7 @@ with `write()`. That is where the shop rules live, once:
   * combine(): several programs as one (one preamble, one frame over the union, one park)
   * motion_report(): grbl_model's predicted speed / energy summary as header comments
   * write(): adds the frame pass (frame.py: rapid laser-off trace of the job's extent before the
-    first move) and the park (laser off, X0 at the highest cut Y), refuses lines >= 255 characters
+    first move, then a 0.5 s origin dot at X0 Y0 and a 1 s laser-off pause to abort on) and the park (laser off, X0 at the highest cut Y), refuses lines >= 255 characters
     (Grbl_ESP32's SD reader ends the job silently there), runs gcode_validate, and only then writes.
 
     import sys; sys.path.insert(0, "<cnc_vibes>/quickcut")

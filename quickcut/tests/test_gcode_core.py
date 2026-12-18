@@ -209,3 +209,14 @@ def test_frame_arc_extent_is_the_sweep_not_the_circle():
     assert ext[0] >= 0 and ext[2] <= 10 and -0.1 < ext[1] and ext[3] < 0.1
     # a full circle (same start and end)
     assert frame.job_extent(["G0 X10 Y0", "G2 X10 Y0 I-10 J0"]) == (-10.0, -10.0, 10.0, 10.0)
+
+
+def test_frame_ends_with_origin_dot_then_pause():
+    import frame
+    t = frame.add_frame(["$32=1", "G21", "G90", "M5", "G0 X10 Y10", "M3 S800", "F400", "G1 X20 Y10", "M5"])
+    i = t.index("G0 X0.000 Y10.000") + 2          # past the trace's last corner (back at the origin)
+    assert t[i].startswith("; origin dot:")
+    assert t[i + 1:i + 8] == ["G0 X0 Y0", "G1 F600", "M3 S800", "G4 P0.5", "M5", "G4 P1", ""]
+    assert t.index("G4 P1") < t.index("G0 X10 Y10")            # dot and pause come before the job
+    assert frame.strip_frame(t) == ["$32=1", "G21", "G90", "M5", "G0 X10 Y10", "M3 S800", "F400", "G1 X20 Y10", "M5"]
+    assert not any("origin dot" in l for l in frame.add_frame(["G21", "G0 X5 Y5"]))   # never fires: no dot

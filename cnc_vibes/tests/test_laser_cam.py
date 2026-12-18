@@ -19,6 +19,12 @@ SCRIPTS = REPO_ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import gcode_validate  # noqa: E402
 import laser_cam  # noqa: E402
+from gcode_frame import strip_frame  # noqa: E402
+
+
+def _cuts(text):
+    """the file without its frame block (the frame's origin dot is a static M3 + G4 by design)"""
+    return "\n".join(strip_frame(text.split("\n")))
 
 
 def _mat():
@@ -66,7 +72,7 @@ def test_laser_profile_required_headers_default_static():
 
 def test_laser_profile_dynamic_emits_m4_and_header():
     out = laser_cam.laser_profile(box(-10, -10, 10, 10), _mat(), mode="dynamic")
-    text = out.text
+    text = _cuts(out.text)
     assert ";LASER_MODE: dynamic" in text
     assert "M4 S500" in text
     assert "M3" not in text
@@ -84,7 +90,7 @@ def test_laser_engrave_default_static_m3():
 
 def test_laser_engrave_dynamic_emits_m4_and_header():
     out = laser_cam.laser_engrave("OK", (0, 0), 8, _mat(), mode="dynamic")
-    text = out.text
+    text = _cuts(out.text)
     assert ";LASER_MODE: dynamic" in text
     assert "M4 S500" in text
     assert "M3" not in text
@@ -212,7 +218,7 @@ def test_text_profile_default_static_m3():
 
 def test_text_profile_dynamic_mode_header_and_m4():
     out = laser_cam.text_profile("OK", (0, 0), 20, _mat(), mode="dynamic")
-    text = out.text
+    text = _cuts(out.text)
     assert ";LASER_MODE: dynamic" in text
     assert "M4 S500" in text
     assert "M3" not in text
@@ -241,12 +247,12 @@ def test_text_profile_position_offsets_coords():
 
 def test_laser_profile_emits_no_dwell():
     out = laser_cam.laser_profile(box(-10, -10, 10, 10), _mat())
-    assert "G4 " not in out.text
+    assert "G4 " not in _cuts(out.text)
 
 
 def test_text_profile_emits_no_dwell():
     out = laser_cam.text_profile("OAK", (0, 0), 25, _mat())
-    assert "G4 " not in out.text
+    assert "G4 " not in _cuts(out.text)
 
 
 # ---------------------------------------------------------------------------

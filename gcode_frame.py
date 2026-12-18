@@ -4,4 +4,4 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "quickcut"))
-from frame import MARK, add_frame, frame_lines, job_extent  # noqa: E402,F401
+from frame import MARK, add_frame, frame_lines, job_extent, strip_frame  # noqa: E402,F401
