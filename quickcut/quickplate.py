@@ -4,7 +4,13 @@ A PART FILE holds one shape: a GeoJSON Feature (or bare geometry) whose geometry
 MultiPolygon, in mm. Optional properties:
     "name"  label for the part (defaults to the file stem)
     "etch"  list of polylines [[x, y], ...] to score on the part (they move and rotate with it)
+    "validate"  false: a one-off part (a jig, a test coupon) that needs no assembly check
 Write them with save_part(); any script can hand its shapely geometry over this way.
+
+Assembly validation gate: if a file named .quickplate_validated.json sits in a part file's folder or any folder above
+it (scads writes one with marbles/validate/run.py), plate() looks up each part file's SHA-256 there. A part with no
+PASSING assembly report is listed in one warning line; require_validated=True (--require-validated) refuses to plate
+it instead. Parts with "validate": false, and parts with no registry above them, are not checked.
 
 plate() takes the stock size and a list of part files (duplicates allowed: list a file twice to cut it twice),
 nests them, and writes one G-code file per plate through gcode.write() (frame, park, line / name length, validation):
@@ -66,11 +72,14 @@ class Part:
     src: str = ""
 
 
-def save_part(path, geom, name: str | None = None, etch=()) -> Path:
-    """write one shape (shapely Polygon / MultiPolygon, mm) as a part file; etch = polylines [[x, y], ...]"""
+def save_part(path, geom, name: str | None = None, etch=(), validate: bool = True) -> Path:
+    """write one shape (shapely Polygon / MultiPolygon, mm) as a part file; etch = polylines [[x, y], ...];
+    validate=False marks a one-off part (jig, coupon) that the assembly gate skips"""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     props = {"name": name or path.stem}
+    if not validate:
+        props["validate"] = False
     if etch:
         props["etch"] = [[list(map(float, p)) for p in (e.coords if hasattr(e, "coords") else e)] for e in etch]
     path.write_text(json.dumps({"type": "Feature", "properties": props, "geometry": mapping(geom)}))
@@ -85,6 +94,52 @@ def load_part(path) -> Part:
     props = d.get("properties", {}) if d.get("type") == "Feature" else {}
     etch = [LineString(e) for e in props.get("etch", []) if len(e) > 1]
     return Part(props.get("name", Path(path).stem), geom, etch, str(path))
+
+
+# ---------------------------------------------------------------- assembly validation gate
+VALIDATION_FILE = ".quickplate_validated.json"
+
+
+def validation_status(files):
+    """{file: (status, detail)} with status pass / fail / unvalidated (a registry exists above the file but has no
+    record of this exact content) / skip (no registry above it, or the part says "validate": false)"""
+    import hashlib
+    out, regs = {}, {}
+    for f in dict.fromkeys(map(str, files)):
+        p = Path(f).resolve()
+        d = json.loads(p.read_text())
+        if d.get("type") == "Feature" and d.get("properties", {}).get("validate") is False:
+            out[f] = ("skip", "one-off part")
+            continue
+        reg = next((q / VALIDATION_FILE for q in p.parents if (q / VALIDATION_FILE).exists()), None)
+        if reg is None:
+            out[f] = ("skip", "no registry")
+            continue
+        if reg not in regs:
+            regs[reg] = json.loads(reg.read_text())
+        e = regs[reg].get(hashlib.sha256(p.read_bytes()).hexdigest())
+        if not e:
+            out[f] = ("unvalidated", "no assembly report for this version of the file")
+            continue
+        passed = [a for a, v in e["assemblies"].items() if v["status"] == "PASS"]
+        out[f] = ("pass", ", ".join(passed)) if passed else \
+            ("fail", "; ".join(f"{a}: {v['report']}" for a, v in e["assemblies"].items()))
+    return out
+
+
+def check_validated(files, require=False, verbose=True):
+    """warn (or, with require, raise) when part files lack a passing assembly report; returns the status map"""
+    st = validation_status(files)
+    bad = {f: s for f, s in st.items() if s[0] in ("fail", "unvalidated")}
+    if bad:
+        names = ", ".join(f"{Path(f).stem} ({s[0]})" for f, s in list(bad.items())[:6]) + (" ..." if len(bad) > 6 else "")
+        msg = f"{len(bad)} part file(s) without a passing assembly check: {names}"
+        if require:
+            raise SystemExit(f"quickplate: refusing to plate. {msg}. Run the assembly check (scads: marbles/validate/run.py) "
+                             "or mark one-off parts with save_part(..., validate=False).")
+        if verbose:
+            print(f"  warning: {msg} (marbles/validate/run.py; --require-validated refuses)")
+    return st
 
 
 # ---------------------------------------------------------------- nesting
@@ -374,9 +429,11 @@ def plate_lines(plate, material, title="", notes=()):
 
 
 def plate(files, stock, material, out_dir, stem, gap=GAP, grid=GRID, rot_step=ROT_STEP, tries=TRIES, preview=True,
-          verbose=True):
+          verbose=True, require_validated=False):
     """nest the part files (paths, duplicates allowed) on `stock` (W, H) and write one G-code file per plate through
-    gcode.write(); returns the written paths. Plate k of n is named f<id>_<stem>[_pk]_<W>x<H>_<material>.nc (see gcode.write)."""
+    gcode.write(); returns the written paths. Plate k of n is named f<id>_<stem>[_pk]_<W>x<H>_<material>.nc (see gcode.write).
+    Part files are first checked against the assembly validation registry (warn; require_validated=True refuses)."""
+    check_validated(files, require=require_validated, verbose=verbose)
     parts = [load_part(f) for f in files]
     plates = nest(parts, stock, gap, grid, rot_step, tries, verbose=verbose)
     gcode.clear(out_dir, stem)   # earlier revisions, including plates this run no longer makes
@@ -431,9 +488,12 @@ def main(argv=None):
     ap.add_argument("--rot-step", type=int, default=ROT_STEP)
     ap.add_argument("--tries", type=int, default=TRIES)
     ap.add_argument("--no-preview", action="store_true")
+    ap.add_argument("--require-validated", action="store_true",
+                    help="refuse part files without a passing assembly report (see VALIDATION_FILE)")
     a = ap.parse_args(argv)
     W, H = (float(v) for v in a.stock.lower().split("x"))
-    plate(a.files, (W, H), a.material, a.out, a.stem, a.gap, a.grid, a.rot_step, a.tries, not a.no_preview)
+    plate(a.files, (W, H), a.material, a.out, a.stem, a.gap, a.grid, a.rot_step, a.tries, not a.no_preview,
+          require_validated=a.require_validated)
 
 
 if __name__ == "__main__":

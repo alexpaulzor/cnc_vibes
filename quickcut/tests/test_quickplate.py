@@ -106,3 +106,25 @@ def test_output_lists_parts_in_input_order():
     a, b = quickplate.Part("a", box(0, 0, 20, 20)), quickplate.Part("b", box(0, 0, 60, 30))
     plates = quickplate.nest([a, b, a], (200, 150), **FAST)
     assert [pl.part.name for pl in plates[0]] == ["a", "a", "b"]
+
+
+def test_validation_gate(tmp_path):
+    import hashlib
+    import json
+    a = quickplate.save_part(tmp_path / "parts" / "a.json", box(0, 0, 10, 10))
+    b = quickplate.save_part(tmp_path / "parts" / "b.json", box(0, 0, 20, 10))
+    jig = quickplate.save_part(tmp_path / "parts" / "jig.json", box(0, 0, 5, 5), validate=False)
+    # no registry anywhere above: nothing is checked
+    assert {s[0] for s in quickplate.validation_status([a, b, jig]).values()} == {"skip"}
+    h = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
+    reg = {h(a): {"file": "parts/a.json", "assemblies": {"rig": {"status": "PASS", "report": "r.md", "date": ""}}},
+           h(b): {"file": "parts/b.json", "assemblies": {"rig": {"status": "FAIL", "report": "r.md", "date": ""}}}}
+    (tmp_path / quickplate.VALIDATION_FILE).write_text(json.dumps(reg))
+    st = quickplate.validation_status([a, b, jig])
+    assert st[str(a)][0] == "pass" and st[str(b)][0] == "fail" and st[str(jig)][0] == "skip"
+    quickplate.check_validated([a, jig], require=True)            # all fine
+    quickplate.check_validated([b], require=False, verbose=False)  # warns only
+    with pytest.raises(SystemExit):
+        quickplate.check_validated([b], require=True)
+    b.write_text(b.read_text().replace("20.0", "21.0"))              # an edited part is no longer covered
+    assert quickplate.validation_status([b])[str(b)][0] == "unvalidated"
