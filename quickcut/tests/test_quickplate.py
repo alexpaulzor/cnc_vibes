@@ -138,3 +138,14 @@ def test_many_etches_all_emitted_once(monkeypatch):
     lines = quickplate.plate_lines(pl, "ply3")
     starts = [b for a, b in zip(lines, lines[1:]) if a.startswith("; --- etch")]
     assert sorted(float(s.split()[1][1:]) for s in starts) == [5, 8, 11, 14, 17]
+
+
+def test_etch_twice_no_warmup_and_rings_are_loops():
+    ring = LineString(Point(50, 50).buffer(10).exterior.coords)
+    pl = [quickplate.Placed(quickplate.Part("p", box(0, 0, 100, 100), [LineString([(5, 5), (95, 5)]), ring]), 0, 0, 0)]
+    lines = quickplate.plate_lines(pl, "ply3", etch_twice=True)
+    etch = "\n".join(lines).split("; --- cut")[0]
+    assert "(loop)" in etch and "(open)" in etch
+    straight = etch.split("(open) ---")[1].split("M5")[0]
+    xs = [float(ln.split()[1][1:]) for ln in straight.splitlines() if ln.startswith(("G0", "G1"))]
+    assert sorted(set(xs)) == [5, 95] and len(xs) == 3         # out and back, nothing else

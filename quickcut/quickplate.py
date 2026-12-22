@@ -397,8 +397,9 @@ def _bbox_area(plate):
 
 
 # ---------------------------------------------------------------- G-code (through quickcut.gcode)
-def plate_lines(plate, material, title="", notes=()):
-    """G-code lines for one plate: kerf-compensated cut loops (holes before outlines, middle-out) + etches"""
+def plate_lines(plate, material, title="", notes=(), etch_twice=False):
+    """G-code lines for one plate: kerf-compensated cut loops (holes before outlines, middle-out) + etches.
+    etch_twice: long etch strokes and loops are traced twice instead of getting a warmup (see gcode.etch)"""
     T, kerf, _ = gcode.fit(material)
     job = gcode.job(material)
     cuts, etches = [], []
@@ -426,7 +427,9 @@ def plate_lines(plate, material, title="", notes=()):
                            notes=list(notes) + ["parts: " + ", ".join(f"{n} x{c}" if c > 1 else n for n, c in names.items()),
                                                 f"{material}: T {T}, kerf {kerf}; X0 Y0 = the stock's bottom-left corner"])
     for i, e in enumerate(etches, 1):
-        lines += gcode.etch(e, ejob, i, len(etches))
+        # a ring longer than the warmup is one loop; smaller ones (the 0 of a label) stay out-and-back strokes
+        e.closed = len(e.points) > 3 and math.dist(e.points[0], e.points[-1]) < 1e-6 and gcode.path_length(e.points) >= ejob.etch_lead_mm
+        lines += gcode.etch(e, ejob, i, len(etches), twice=etch_twice)
     for i, c in enumerate(cuts, 1):
         lines += gcode.cut(c, job, i, len(cuts))
     return lines
