@@ -197,9 +197,8 @@ def emit_etch_gcode(
     """A shallow, non-cutting score pass tracing `strokes_px` (open polylines, image px, e.g. from
     scripts/globe_etch.py): line-follow only, no tabs / kerf. Recipe = material["etch"] (a hard
     failure without one: etch numbers are meant to be looked at, not defaulted from the cut,
-    which would gouge). Emission is quickcut's etch(): the recipe's fixed lead_in_mm or the linear
-    warmup model, loops followed round past the start, open strokes ping-ponged first, a short
-    tick one out-and-back; never re-traced to save a warmup.
+    which would gouge). Emission is quickcut's etch(): every stroke traced twice with no warmup
+    wiggle (loops round twice, open strokes out and back).
 
     Strokes are prepared with quickcut.prepare(): simplified (`simplify_mm`) then decimated
     (`min_segment_mm`), or with `smooth_mm` replaced by a smoothing spline within
@@ -227,13 +226,7 @@ def emit_etch_gcode(
         f"{min_sep_mm:.2f}mm) -- keeps consecutive laser-off/on events apart",
         f"power mode: {job.on} ({job.mode}); strokes simplified {simplify_mm}mm, min segment {min_segment_mm}mm",
     ]
-    if job.lead_in_mm is not None:
-        extra.append(f"warmup: fixed {lead:.2f}mm lead-in (~{lead / (feed / 60.0) * 1000.0:.0f}ms at F{feed}) "
-                     "-- loops follow through past the start, open strokes ping-pong")
-    elif lead > 0:
-        extra.append(f"warmup: linear model, {job.warmup_ms * pct / 100.0:.0f}ms = {lead:.2f}mm at F{feed} "
-                     f"({pct}% of the {job.warmup_ms:.0f}ms full-power ramp) -- closed loops follow through "
-                     "past the start (laps until warm), open strokes ping-pong over themselves first")
+    extra.append("every stroke traced twice (loops round twice, open strokes out and back), no warmup wiggle")
     if smooth_mm:
         extra.append(f"strokes SMOOTHED: spline within {smooth_mm - SMOOTH_ARC_TOL_MM:.2f}mm of the trace + "
                      f"tangent biarcs within {SMOOTH_ARC_TOL_MM}mm (max shape change {smooth_mm}mm, quickcut/arcfit.py)")

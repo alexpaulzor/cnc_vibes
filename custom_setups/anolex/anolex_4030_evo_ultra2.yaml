@@ -22,7 +22,8 @@ envelope_mm:
   z: 100  # TODO: confirm Z travel from manual
 
 max_feed_mm_per_min:
-  xy: 3000  # TODO: confirm — placeholder
+  xy: 6000  # closed-loop X/Y steppers (2026-12): vendor sheet $110/$111=6000. Must not exceed the controller's
+            # $110/$111: GRBL silently caps F there, and a static-M3 laser then over-burns.
   z: 1000   # TODO: confirm — placeholder
 
 spindle:
