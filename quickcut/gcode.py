@@ -58,6 +58,7 @@ NAME_GUIDE = 40                # a guideline, not a hard stop (Alex, 2026-12-16)
                                # the whole SD path, folders included (a 38-char name in a 20-char date folder refused, 32 in
                                # the same folder ran), so keep names short and folders shallow; write() only warns past this
 EXT = ".nc"                    # common G-code extension (Fusion/Mach3/GRBL senders); 3 chars shorter than .gcode
+ESTIMATE_MAX_LINES = 200_000   # write() skips the time estimate past this (raster engravings)
 LEDGER = Path(os.environ.get("QUICKCUT_LEDGER") or REPO / "gcode_ids.tsv")   # the running file ids, committed in git
 PARK_MARK = "; park:"
 
@@ -187,7 +188,10 @@ def _g1(points):
 
 def cut(pl: Polyline, j: CutJob, index: int = 1, total: int = 1, label: str = "cut") -> list[str]:
     """one path: G0 to its start, M3, warmup wiggle, passes, (loop) overlap, M5"""
-    pts = decimate(list(pl.points), j.min_segment_mm)
+    pts = list(pl.points)
+    # a small loop keeps at least ~16 points: at the plain minimum a 1 mm hole came out a coarse, undersized polygon
+    # and a 1/64 in one vanished
+    pts = decimate(pts, min(j.min_segment_mm, path_length(pts) / 20) if pl.closed else j.min_segment_mm)
     if len(pts) < 2:
         return []
     if path_length(pts) < j.warmup_mm / 2:      # a stub: one out-and-back, not a shuttle
@@ -235,11 +239,13 @@ def prepare(points, simplify_mm: float = 0.0, min_segment_mm: float = 0.0, smoot
 
 
 def etch(pl: Polyline, j: CutJob, index: int = 1, total: int = 1, arc_tol_mm: float | None = None,
-         smooth_tol_mm: float | None = None) -> list[str]:
+         smooth_tol_mm: float | None = None, twice: bool = False) -> list[str]:
     """one etch stroke (a score, not a cut). The warmup SPREADS the cold-start energy instead of
     piling it up: a loop is etched, then followed round past its start for j.etch_lead_mm (laps if
     it is shorter); an open stroke ping-pongs over itself first (warmup_wiggle), and a short tick
     gets ONE out-and-back. Strokes are never re-traced to save a warmup (that double-etches).
+    twice: no warmup at all; the whole stroke goes out and back, a loop goes round twice, so the cold start is
+    covered by the second trace and the line is even end to end (short ticks keep their one out-and-back).
     Passes ping-pong. The points go out as given: prepare() them first."""
     pts = list(pl.points)
     if len(pts) < 2:
@@ -252,8 +258,13 @@ def etch(pl: Polyline, j: CutJob, index: int = 1, total: int = 1, arc_tol_mm: fl
         warm = warmup_wiggle(pts, lead)                       # ends back at pts[0]
         if path_length(pts) < max(1.0, lead / 4):
             warm = list(pts[1:]) + list(reversed(pts))[1:]
+    passes = j.passes
+    if twice and pl.closed:
+        warm, tail = [], pts[1:]
+    elif twice and path_length(pts) >= max(1.0, lead / 4):
+        warm, passes = [], 2 * j.passes
     seq = []
-    for k in range(j.passes):
+    for k in range(passes):
         if k == 0:
             seq += warm
         seq += pts[1:] if k % 2 == 0 else pts[-2::-1]
@@ -332,6 +343,20 @@ def motion_report(lines, machine=None, sender=None, hotspots: int = 5) -> list[s
     import grbl_model
     res = grbl_model.simulate("\n".join(lines), machine, sender)
     return insert_notes(lines, grbl_model.report_lines(res, hotspots=hotspots))
+
+
+def machine_profile():
+    """grbl_model.MachineProfile with the AnoleX's own speeds, from its newest saved settings dump in custom_setups"""
+    import grbl_model
+    dumps = sorted((REPO / "custom_setups" / "anolex").glob("SETTINGS_*.md"))
+    text = dumps[-1].read_text() if dumps else ""
+    return grbl_model.MachineProfile.from_dump("\n".join(re.findall(r"\$\d+=[-\d.]+(?=\s)", text)))
+
+
+def estimate_s(lines) -> float:
+    """predicted run time in seconds on the AnoleX"""
+    import grbl_model
+    return grbl_model.simulate(lines if isinstance(lines, str) else "\n".join(lines), machine_profile()).total_s
 
 
 def combine(*programs, validate: bool = False) -> str:
@@ -508,5 +533,12 @@ def write(path, lines, validate: bool = True, file_id: bool = True) -> Path:
         warnings.warn(f"{path.name} is {len(path.name)} characters (guide {NAME_GUIDE}); the controller has stopped dead "
                       f"on long names, counting the folders on the card", stacklevel=2)
     path.parent.mkdir(parents=True, exist_ok=True)
+    if text.count("\n") <= ESTIMATE_MAX_LINES:              # always say how long it runs (Alex, 2026-12-22)
+        t = estimate_s(text)
+        first, _, rest = text.partition("\n")
+        text = f"{first}\n; estimated time: {t / 60:.1f} min\n{rest}"
+        print(f"{path.name}: estimated time {t / 60:.1f} min")
+    else:
+        print(f"{path.name}: too long to estimate the time")
     path.write_text(text)
     return path

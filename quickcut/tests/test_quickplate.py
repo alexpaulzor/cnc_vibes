@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from shapely.geometry import Point, Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import quickplate  # noqa: E402
@@ -128,3 +128,24 @@ def test_validation_gate(tmp_path):
         quickplate.check_validated([b], require=True)
     b.write_text(b.read_text().replace("20.0", "21.0"))              # an edited part is no longer covered
     assert quickplate.validation_status([b])[str(b)][0] == "unvalidated"
+
+
+def test_many_etches_all_emitted_once(monkeypatch):
+    """past MANY_ETCHES the etch strokes take the plain nearest-next order; none is lost or doubled"""
+    monkeypatch.setattr(quickplate, "MANY_ETCHES", 3)
+    etch = [LineString([(5 + 3 * k, 5), (5 + 3 * k, 9)]) for k in (4, 0, 3, 1, 2)]
+    pl = [quickplate.Placed(quickplate.Part("p", box(0, 0, 30, 20), etch), 0, 0, 0)]
+    lines = quickplate.plate_lines(pl, "ply3")
+    starts = [b for a, b in zip(lines, lines[1:]) if a.startswith("; --- etch")]
+    assert sorted(float(s.split()[1][1:]) for s in starts) == [5, 8, 11, 14, 17]
+
+
+def test_etch_twice_no_warmup_and_rings_are_loops():
+    ring = LineString(Point(50, 50).buffer(10).exterior.coords)
+    pl = [quickplate.Placed(quickplate.Part("p", box(0, 0, 100, 100), [LineString([(5, 5), (95, 5)]), ring]), 0, 0, 0)]
+    lines = quickplate.plate_lines(pl, "ply3", etch_twice=True)
+    etch = "\n".join(lines).split("; --- cut")[0]
+    assert "(loop)" in etch and "(open)" in etch
+    straight = etch.split("(open) ---")[1].split("M5")[0]
+    xs = [float(ln.split()[1][1:]) for ln in straight.splitlines() if ln.startswith(("G0", "G1"))]
+    assert sorted(set(xs)) == [5, 95] and len(xs) == 3         # out and back, nothing else

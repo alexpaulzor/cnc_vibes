@@ -34,6 +34,13 @@ controller mid-job; the limit seems to count the SD folders too), and run `gcode
 / `gcode.fit()` with the short ids (mdf3, ply3, birch3 ...). New rules go in quickcut,
 once. `quickcut/tests/test_single_entry.py` fails any emitter that bypasses it.
 
+Holes that hold or gauge something (drill blocks, shank holes, dowels) are cut at EXACTLY the stated size
+(Alex, 2026-12-22, after many repeats): never add clearance or an "allowance" of any size, not even 0.1 mm.
+quickcut already takes the kerf off the path. Add clearance only when Alex asks for it, with a number from Alex.
+
+Quote the estimated run time with every .nc file handed over. `gcode.write()` prints it and puts it in the header
+("; estimated time"); it uses the AnoleX's saved settings (newest `custom_setups/anolex/SETTINGS_*.md`).
+
 File ids (Alex, 2026-12-16): `gcode.write()` names every file `f<N>_<stem>_<W>x<H>_<material>.nc`.
 N comes from `gcode_ids.tsv` at this repo's root, one running number for every G-code file from
 any repo, because the machine's file list has no timestamps. Identical content under the same stem

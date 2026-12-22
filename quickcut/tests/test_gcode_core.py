@@ -74,7 +74,8 @@ def test_render_adds_frame_and_park_and_validates(tmp_path):
     assert text.index("; frame:") < text.index("M3 S")
     assert "; park:" in text
     p = gcode.write(tmp_path / "x.gcode", lines)
-    assert p.read_text().replace(f"; file: {p.name}\n", "") == text
+    body = [ln for ln in p.read_text().split("\n") if not ln.startswith(("; file: ", "; estimated time: "))]
+    assert body == text.split("\n")
 
 
 def test_write_warns_on_long_file_names(tmp_path):
@@ -220,3 +221,23 @@ def test_frame_ends_with_origin_dot_then_pause():
     assert t.index("G4 P1") < t.index("G0 X10 Y10")            # dot and pause come before the job
     assert frame.strip_frame(t) == ["$32=1", "G21", "G90", "M5", "G0 X10 Y10", "M3 S800", "F400", "G1 X20 Y10", "M5"]
     assert not any("origin dot" in l for l in frame.add_frame(["G21", "G0 X5 Y5"]))   # never fires: no dot
+
+
+def test_estimate_uses_the_machine_dump_and_lands_in_the_file(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("QUICKCUT_NO_ID", "1")
+    m = gcode.machine_profile()
+    assert {"accel_x", "accel_y", "max_rate_x", "max_rate_y"} <= m.verified
+    j = gcode.job("ply3")
+    lines = gcode.preamble(j, title="t") + gcode.cut(gcode.Polyline([(0, 0), (20, 0), (20, 20), (0, 20), (0, 0)], True), j, 1, 1)
+    p = gcode.write(tmp_path / "t.nc", lines)
+    assert "; estimated time: " in p.read_text() and "estimated time" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("d", [0.3, 0.9, 2.0])
+def test_small_holes_keep_their_size(d):
+    j = gcode.job("ply3")
+    ring = [(d / 2 * math.cos(2 * math.pi * k / 256), d / 2 * math.sin(2 * math.pi * k / 256)) for k in range(257)]
+    g = [ln.split() for ln in gcode.cut(gcode.Polyline(ring, True), j) if ln.startswith("G1")]
+    xs, ys = [float(q[1][1:]) for q in g], [float(q[2][1:]) for q in g]
+    assert len(set(zip(xs, ys))) >= 14
+    assert max(xs) - min(xs) == pytest.approx(d, abs=.015) and max(ys) - min(ys) == pytest.approx(d, abs=.015)

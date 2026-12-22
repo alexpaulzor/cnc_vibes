@@ -59,6 +59,7 @@ GAP = 1.0              # mm between neighbouring parts' cut edges (1 mm is plent
 GRID = 1.0             # mm position step (the lattice the candidate positions are scored on)
 ROT_STEP = 10          # deg rotation step
 TRIES = 60             # layouts built (biggest first, then a local search over the part order)
+MANY_ETCHES = 800      # past this, etch strokes skip gcode.order()'s or-opt (cubic: ~750 strokes already take minutes)
 MAX_FEED = 3000        # mm/min XY cap (gcode_validate's max_feed); a faster etch recipe runs here at power scaled by
                        # time per mm (as bend_jig.py: ply3's 100 % F5000 -> 60 % F3000)
 
@@ -396,8 +397,9 @@ def _bbox_area(plate):
 
 
 # ---------------------------------------------------------------- G-code (through quickcut.gcode)
-def plate_lines(plate, material, title="", notes=()):
-    """G-code lines for one plate: kerf-compensated cut loops (holes before outlines, middle-out) + etches"""
+def plate_lines(plate, material, title="", notes=(), etch_twice=False):
+    """G-code lines for one plate: kerf-compensated cut loops (holes before outlines, middle-out) + etches.
+    etch_twice: long etch strokes and loops are traced twice instead of getting a warmup (see gcode.etch)"""
     T, kerf, _ = gcode.fit(material)
     job = gcode.job(material)
     cuts, etches = [], []
@@ -414,7 +416,10 @@ def plate_lines(plate, material, title="", notes=()):
         if ejob.feed_mm_per_min > MAX_FEED:
             ejob = gcode.job(material, recipe="etch", feed_mm_per_min=MAX_FEED,
                              power_percent=round(ejob.power_percent * MAX_FEED / ejob.feed_mm_per_min, 1))
-        etches = gcode.order(etches)
+        if len(etches) > MANY_ETCHES:                      # nothing comes loose while etching: plain nearest-next will do
+            etches = [gcode.Polyline(p, False) for p in gcode.nearest_chains([e.points for e in etches])]
+        else:
+            etches = gcode.order(etches)
     names = {}
     for pl in plate:
         names[pl.part.name] = names.get(pl.part.name, 0) + 1
@@ -422,7 +427,9 @@ def plate_lines(plate, material, title="", notes=()):
                            notes=list(notes) + ["parts: " + ", ".join(f"{n} x{c}" if c > 1 else n for n, c in names.items()),
                                                 f"{material}: T {T}, kerf {kerf}; X0 Y0 = the stock's bottom-left corner"])
     for i, e in enumerate(etches, 1):
-        lines += gcode.etch(e, ejob, i, len(etches))
+        # a ring longer than the warmup is one loop; smaller ones (the 0 of a label) stay out-and-back strokes
+        e.closed = len(e.points) > 3 and math.dist(e.points[0], e.points[-1]) < 1e-6 and gcode.path_length(e.points) >= ejob.etch_lead_mm
+        lines += gcode.etch(e, ejob, i, len(etches), twice=etch_twice)
     for i, c in enumerate(cuts, 1):
         lines += gcode.cut(c, job, i, len(cuts))
     return lines
