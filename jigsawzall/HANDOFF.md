@@ -87,6 +87,8 @@ and push on `claude/funny-mccarthy-gh3t8s`. Outputs Alex cuts go in
 
 - LaserTree 10 W diode on a CNC. **M3 only** (static power), **exactly one
   `$32=1`** (`quickcut gcode.combine` handles it).
+- Machine area is now the full 400 × 300 (Alex, 2026-12-25; see the root CLAUDE.md). The limits below were
+  measured before that, in this job's own frame, and the code still enforces them until re-tested.
 - Reach (puzzle-job frame, disc bbox 0..290, stock −5..295):
   X −10 .. 295.5; **Y ≤ 292.5** (was 293.5; tripped again on the HARVEY top foot). The Y limit switch tripped at MPos
   Y = 294.453 (`stand_feet_sheet.REACH_MAX_Y_MM`). `_check_xy_envelope`
