@@ -93,7 +93,9 @@ and push on `claude/funny-mccarthy-gh3t8s`. Outputs Alex cuts go in
   X −10 .. 295.5; **Y ≤ 292.5** (was 293.5; tripped again on the HARVEY top foot). The Y limit switch tripped at MPos
   Y = 294.453 (`stand_feet_sheet.REACH_MAX_Y_MM`). `_check_xy_envelope`
   takes a separate Y max.
-- The laser sits ~80 mm −Y and ~20 mm −X from the spindle, so cut stand
+- **Out of date since 2026-12-25:** the laser is now in the spindle cuff and the button zero is machine X1 Y1, so the
+  offset below, the left-edge advice and the −10 mm reach need re-checking before the next frame-notch cut.
+- (Old mount) The laser sits ~80 mm −Y and ~20 mm −X from the spindle, so cut stand
   notches on the **left (−X) edge**.
 - Material: `ply3`, cut F350 × 1 pass at 100% (S1000).
 - Letter outline etch: `--outline-etch-mm 1.0 --etch-smooth-mm 0.10
