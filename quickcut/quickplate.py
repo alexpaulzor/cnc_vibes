@@ -397,9 +397,10 @@ def _bbox_area(plate):
 
 
 # ---------------------------------------------------------------- G-code (through quickcut.gcode)
-def plate_lines(plate, material, title="", notes=()):
+def plate_lines(plate, material, title="", notes=(), kerf=None):
     """G-code lines for one plate: kerf-compensated cut loops (holes before outlines, middle-out) + etches"""
-    T, kerf, _ = gcode.fit(material)
+    T, k_fit, _ = gcode.fit(material)
+    kerf = k_fit if kerf is None else kerf
     job = gcode.job(material)
     cuts, etches = [], []
     for pl in plate:
@@ -431,9 +432,10 @@ def plate_lines(plate, material, title="", notes=()):
 
 
 def plate(files, stock, material, out_dir, stem, gap=GAP, grid=GRID, rot_step=ROT_STEP, tries=TRIES, preview=True,
-          verbose=True, require_validated=False, margin=0.0):
+          verbose=True, require_validated=False, margin=0.0, kerf=None):
     """nest the part files (paths, duplicates allowed) on `stock` (W, H) and write one G-code file per plate through
     gcode.write(); returns the written paths. Plate k of n is named f<id>_<stem>[_pk]_<W>x<H>_<material>.nc (see gcode.write).
+    kerf: mm, instead of the material profile's (to try a value before it goes in the profile).
     margin: blank border (mm) kept inside all four edges of the stock.
     Part files are first checked against the assembly validation registry (warn; require_validated=True refuses)."""
     check_validated(files, require=require_validated, verbose=verbose)
@@ -447,7 +449,7 @@ def plate(files, stock, material, out_dir, stem, gap=GAP, grid=GRID, rot_step=RO
         base = stem if len(plates) == 1 else f"{stem}_p{k}"
         w, h = (lambda b: (b[2], b[3]))(unary_union([p.geom() for p in pl]).bounds)
         lines = plate_lines(pl, material, title=f"{base} -- quickplate ({len(pl)} parts, plate {k}/{len(plates)})",
-                            notes=[f"stock {stock[0]:g} x {stock[1]:g}"])
+                            notes=[f"stock {stock[0]:g} x {stock[1]:g}"], kerf=kerf)
         p = gcode.write(Path(out_dir) / f"{gcode.name(base, w, h, material)}{gcode.EXT}", lines)
         out.append(p)
         if verbose:
