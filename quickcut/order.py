@@ -124,21 +124,30 @@ def _valid(seq, before):
 
 
 def _or_opt(seq, before, start, rounds=3):
-    """move single cuts to a better slot while it shortens the tour and keeps middle-out"""
-    best = _tour(seq, start)
+    """move single cuts to a better slot while it shortens the tour and keeps middle-out. Each candidate is scored
+    by the three links it changes (not by re-walking the tour), so a plate with 1000+ etch strokes stays quick."""
     for _ in range(rounds):
         improved = False
         for a in range(len(seq)):
             item = seq[a]
+            i, (p0, p1) = item[0], (item[1][0], item[1][-1])
             rest = seq[:a] + seq[a + 1:]
-            for b in range(len(rest) + 1):
-                if b == a:
-                    continue
-                cand = rest[:b] + [item] + rest[b:]
-                t = _tour(cand, start)
-                if t + 1e-6 < best and _valid(cand, before):
-                    seq, best, improved = cand, t, True
-                    break
+            prev = seq[a - 1][1][-1] if a else start
+            nxt = seq[a + 1][1][0] if a + 1 < len(seq) else None
+            gain = math.dist(prev, p0) + (math.dist(p1, nxt) - math.dist(prev, nxt) if nxt else 0.0)
+            # slots that keep middle-out: after everything i contains, before everything that contains i
+            lo = max((k + 1 for k, (j, _) in enumerate(rest) if j in before[i]), default=0)
+            hi = min((k for k, (j, _) in enumerate(rest) if i in before[j]), default=len(rest))
+            pos = start if lo == 0 else rest[lo - 1][1][-1]
+            for b in range(lo, hi + 1):
+                to = rest[b][1] if b < len(rest) else None
+                if b != a:
+                    cost = math.dist(pos, p0) + (math.dist(p1, to[0]) - math.dist(pos, to[0]) if to else 0.0)
+                    if cost + 1e-6 < gain:
+                        seq, improved = rest[:b] + [item] + rest[b:], True
+                        break
+                if to:
+                    pos = to[-1]
         if not improved:
             break
     return seq

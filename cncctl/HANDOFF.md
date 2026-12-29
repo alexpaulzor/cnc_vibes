@@ -30,7 +30,7 @@ checked against source code in that session; anything marked **to verify** wasn'
   | Travel | X 400, Y 600, Z 130 |
   | Soft limits | **Off** (`$20=0`); hard limits **On** |
   | Homing | `$Homing/Cycle0=Z`, `Cycle1=XY`, `$Homing/DirInvert=XY`, home MPos −0.100 |
-  | Front button | `$User/Macro0=$SD/Run=_reset.gcode`: home X and Y only, `G53 G0 X21 Y8` (the laser bed origin), `G10 L2 P1 X21 Y8` (stores it as the G54 zero). File: `custom_setups/anolex/_reset.gcode`. |
+  | Front button | `$User/Macro0=$SD/Run=_reset.gcode`: home X and Y only, `G53 G0 X1 Y1` (the laser bed origin), `G10 L2 P1 X1 Y1` (stores it as the G54 zero). File: `custom_setups/anolex/_reset.gcode`. |
 
 - **Laser habits** (`material_profiles/laser_materials.yaml`):
   - Every cut is **static M3** at 100 %. M4 dynamic "did not fire at all on this controller", probably
@@ -71,7 +71,7 @@ checked against source code in that session; anything marked **to verify** wasn'
 | **RT** (analog) | Laser power while armed: released = off, light pull = 10 %, full = 100 % |
 | **Start** | **Pause / resume**, laser guaranteed off while paused (see §3) |
 | **Back / View** | (proposal) cycle the active material (`mdf3` → `ply3` → `birch3` …) for the cut-line feature |
-| **A / B / X / Y** | (proposal) A = tap-step jog toggle; B = laser off + jog cancel (panic, always works); X = set work zero here (`G10 L20 P1 X0 Y0`); Y = "go home" (same as `_reset.gcode`: `$HX`, `$HY`, `G53 G0 X21 Y8`) |
+| **A / B / X / Y** | (proposal) A = tap-step jog toggle; B = laser off + jog cancel (panic, always works); X = set work zero here (`G10 L20 P1 X0 Y0`); Y = "go home" (same as `_reset.gcode`: `$HX`, `$HY`, `G53 G0 X1 Y1`) |
 | **Xbox / guide** | (proposal) quit / restart cncctl |
 
 Open questions for Alex:
